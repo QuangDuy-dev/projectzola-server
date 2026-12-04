@@ -23,6 +23,9 @@ public class User : BaseEntity
     public ICollection<PostReaction> Reactions { get; set; } = new List<PostReaction>();
     public ICollection<Follow> Followers { get; set; } = new List<Follow>();
     public ICollection<Follow> Following { get; set; } = new List<Follow>();
+    public ICollection<Friendship> SentFriendRequests { get; set; } = new List<Friendship>();
+    public ICollection<Friendship> ReceivedFriendRequests { get; set; } = new List<Friendship>();
+    public UserAutoReplySetting? AutoReplySetting { get; set; }
     public ICollection<Shop> Shops { get; set; } = new List<Shop>();
     public ICollection<Order> BuyerOrders { get; set; } = new List<Order>();
     public ICollection<Order> ShipperOrders { get; set; } = new List<Order>();

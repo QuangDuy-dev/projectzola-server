@@ -11,6 +11,7 @@ public class MessageDto
     public string Content { get; set; } = string.Empty;
     public string? ClientMessageId { get; set; }
     public bool IsDeleted { get; set; }
+    public bool IsAutoReply { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? EditedAt { get; set; }
 

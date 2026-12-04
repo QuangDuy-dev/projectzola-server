@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+publish*/
+out/
+storage/
+tests/
+logs/
+*.log
+.vs/
+.git/
+appsettings.Development.json
+appsettings.Production.json
+appsettings.Local.json
+.env
+.env.*

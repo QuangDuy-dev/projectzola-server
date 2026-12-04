@@ -7,6 +7,9 @@ public interface IApplicationDbContext
 {
     DbSet<User> Users { get; }
     DbSet<Follow> Follows { get; }
+    DbSet<Friendship> Friendships { get; }
+    DbSet<UserAutoReplySetting> UserAutoReplySettings { get; }
+    DbSet<AutoReplyLog> AutoReplyLogs { get; }
     DbSet<Post> Posts { get; }
     DbSet<PostMedia> PostMedia { get; }
     DbSet<PostReaction> PostReactions { get; }

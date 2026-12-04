@@ -5,6 +5,7 @@ public class OllamaOptions
     public const string SectionName = "Ollama";
 
     public string BaseUrl { get; set; } = "http://localhost:11434";
+    public string? ApiKey { get; set; }
     public string Model { get; set; } = "qwen3.5:4b";
     public string KeepAlive { get; set; } = "5m";
     public int ContextSize { get; set; } = 4096;

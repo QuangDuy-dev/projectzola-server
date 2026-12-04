@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MySocialApp.Application.Common;
 using MySocialApp.Application.DTOs.Chat;
 using MySocialApp.Application.Interfaces;
 using MySocialApp.Domain.Entities;
@@ -1248,21 +1249,40 @@ public class GroupChatService : IGroupChatService
             unreadCount = await unreadQuery.CountAsync(ct);
         }
 
+        var isDirect = conv.Type == ConversationType.Direct;
+        var friendshipStatus = "None";
+        Guid? friendRequestId = null;
+        if (isDirect && viewerUserId.HasValue)
+        {
+            var otherMember = conv.Members.FirstOrDefault(m => m.UserId != viewerUserId.Value);
+            if (otherMember != null)
+            {
+                (friendshipStatus, friendRequestId) = await FriendshipLookupHelper.GetRelationshipAsync(
+                    _context, viewerUserId.Value, otherMember.UserId, ct);
+            }
+        }
+
+        var isFriend = isDirect && string.Equals(friendshipStatus, "Accepted", StringComparison.Ordinal);
+
         var orderedMembers = conv.Members
             .OrderByDescending(m => m.Role)
             .ThenBy(m => m.JoinedAt)
-            .Select(m => new ConversationMemberDto
+            .Select(m =>
             {
-                UserId = m.UserId,
-                Username = m.User.Username,
-                DisplayName = m.User.DisplayName,
-                AvatarUrl = m.User.AvatarUrl,
-                Role = m.Role.ToString(),
-                Nickname = m.Nickname,
-                MutedUntil = m.MutedUntil,
-                IsOnline = onlineSet.Contains(m.UserId),
-                LastSeenAt = m.User.LastSeenAt,
-                LastReadAt = m.LastReadAt
+                var hideOtherPresence = isDirect && !isFriend && viewerUserId.HasValue && m.UserId != viewerUserId.Value;
+                return new ConversationMemberDto
+                {
+                    UserId = m.UserId,
+                    Username = m.User.Username,
+                    DisplayName = m.User.DisplayName,
+                    AvatarUrl = m.User.AvatarUrl,
+                    Role = m.Role.ToString(),
+                    Nickname = m.Nickname,
+                    MutedUntil = m.MutedUntil,
+                    IsOnline = !hideOtherPresence && onlineSet.Contains(m.UserId),
+                    LastSeenAt = hideOtherPresence ? null : m.User.LastSeenAt,
+                    LastReadAt = m.LastReadAt
+                };
             })
             .ToList();
 
@@ -1283,6 +1303,9 @@ public class GroupChatService : IGroupChatService
             PinnedCount = pinnedCount,
             MutedUntil = viewerMember?.MutedUntil,
             CurrentUserRole = viewerMember?.Role.ToString(),
+            IsFriend = isFriend,
+            FriendshipStatus = isDirect ? friendshipStatus : "None",
+            FriendRequestId = isDirect ? friendRequestId : null,
             Members = orderedMembers,
             LastMessage = lastMsg != null ? MapMessageSummaryToDto(lastMsg) : null,
             UnreadCount = unreadCount,
@@ -1320,6 +1343,7 @@ public class GroupChatService : IGroupChatService
             Content = msg.IsDeleted ? "[Tin nhắn đã bị thu hồi]" : msg.Content,
             ClientMessageId = msg.ClientMessageId,
             IsDeleted = msg.IsDeleted,
+            IsAutoReply = msg.IsAutoReply,
             CreatedAt = msg.CreatedAt,
             EditedAt = msg.EditedAt,
             ReplyToMessageId = msg.ReplyToMessageId,

@@ -5,7 +5,7 @@ namespace MySocialApp.Application.Interfaces;
 
 public interface IUserService
 {
-    Task<UserDto> GetByIdAsync(Guid id);
+    Task<UserDto> GetByIdAsync(Guid id, Guid? currentUserId = null);
     Task<PublicUserProfileDto> GetPublicProfileAsync(Guid userId, Guid? currentUserId = null);
     Task<PublicUserProfileDto?> GetByUsernameAsync(string username, Guid? currentUserId = null);
     Task<List<PublicUserProfileDto>> SearchUsersAsync(string query, Guid? currentUserId = null, int limit = 10);

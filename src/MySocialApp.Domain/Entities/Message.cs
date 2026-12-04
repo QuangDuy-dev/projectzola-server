@@ -13,6 +13,7 @@ public class Message : BaseEntity
     public string? ClientMessageId { get; set; }
     public DateTime? EditedAt { get; set; }
     public bool IsDeleted { get; set; } = false;
+    public bool IsAutoReply { get; set; } = false;
 
     public MessageType Type { get; set; } = MessageType.Text;
     public Guid? ReplyToMessageId { get; set; }

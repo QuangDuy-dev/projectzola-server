@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MySocialApp.Application.Common;
 using MySocialApp.Application.DTOs.Common;
 using MySocialApp.Application.DTOs.Users;
 using MySocialApp.Application.Interfaces;
@@ -29,12 +30,12 @@ public class UserService : IUserService
         _notificationService = notificationService;
     }
 
-    public async Task<UserDto> GetByIdAsync(Guid id)
+    public async Task<UserDto> GetByIdAsync(Guid id, Guid? currentUserId = null)
     {
         var user = await _context.Users.FindAsync(id)
             ?? throw new KeyNotFoundException("User not found.");
 
-        return await MapToDto(user);
+        return await MapToDto(user, currentUserId);
     }
 
     public async Task<PublicUserProfileDto> GetPublicProfileAsync(Guid userId, Guid? currentUserId = null)
@@ -45,29 +46,7 @@ public class UserService : IUserService
         if (!user.IsActive)
             throw new InvalidOperationException("User account is inactive.");
 
-        var followerCount = await _context.Follows.CountAsync(f => f.FollowingId == userId);
-        var followingCount = await _context.Follows.CountAsync(f => f.FollowerId == userId);
-        var postCount = await _context.Posts.CountAsync(p => p.UserId == userId && !p.IsDeleted);
-
-        bool isFollowing = false;
-        if (currentUserId.HasValue && currentUserId.Value != userId)
-        {
-            isFollowing = await _context.Follows.AnyAsync(f => f.FollowerId == currentUserId.Value && f.FollowingId == userId);
-        }
-
-        return new PublicUserProfileDto
-        {
-            Id = user.Id,
-            Username = user.Username,
-            DisplayName = user.DisplayName,
-            AvatarUrl = user.AvatarUrl,
-            Bio = user.Bio,
-            FollowerCount = followerCount,
-            FollowingCount = followingCount,
-            PostCount = postCount,
-            IsFollowing = isFollowing,
-            CreatedAt = user.CreatedAt
-        };
+        return await BuildPublicProfileAsync(user, currentUserId);
     }
 
     public async Task<PublicUserProfileDto?> GetByUsernameAsync(string username, Guid? currentUserId = null)
@@ -77,29 +56,7 @@ public class UserService : IUserService
         if (user == null || !user.IsActive)
             return null;
 
-        var followerCount = await _context.Follows.CountAsync(f => f.FollowingId == user.Id);
-        var followingCount = await _context.Follows.CountAsync(f => f.FollowerId == user.Id);
-        var postCount = await _context.Posts.CountAsync(p => p.UserId == user.Id && !p.IsDeleted);
-
-        bool isFollowing = false;
-        if (currentUserId.HasValue && currentUserId.Value != user.Id)
-        {
-            isFollowing = await _context.Follows.AnyAsync(f => f.FollowerId == currentUserId.Value && f.FollowingId == user.Id);
-        }
-
-        return new PublicUserProfileDto
-        {
-            Id = user.Id,
-            Username = user.Username,
-            DisplayName = user.DisplayName,
-            AvatarUrl = user.AvatarUrl,
-            Bio = user.Bio,
-            FollowerCount = followerCount,
-            FollowingCount = followingCount,
-            PostCount = postCount,
-            IsFollowing = isFollowing,
-            CreatedAt = user.CreatedAt
-        };
+        return await BuildPublicProfileAsync(user, currentUserId);
     }
 
     public async Task<List<PublicUserProfileDto>> SearchUsersAsync(string query, Guid? currentUserId = null, int limit = 10)
@@ -113,27 +70,68 @@ public class UserService : IUserService
             .Take(limit)
             .ToListAsync();
 
-        var results = new List<PublicUserProfileDto>();
-        foreach (var user in users)
-        {
-            bool isFollowing = false;
-            if (currentUserId.HasValue && currentUserId.Value != user.Id)
-            {
-                isFollowing = await _context.Follows.AnyAsync(f => f.FollowerId == currentUserId.Value && f.FollowingId == user.Id);
-            }
+        var userIds = users.Select(u => u.Id).ToList();
+        var friendCounts = await FriendshipLookupHelper.GetBatchFriendCountsAsync(_context, userIds);
+        var relationships = await FriendshipLookupHelper.GetBatchRelationshipsAsync(_context, currentUserId, userIds);
 
-            results.Add(new PublicUserProfileDto
+        var followingIds = currentUserId.HasValue && userIds.Count > 0
+            ? (await _context.Follows
+                .AsNoTracking()
+                .Where(f => f.FollowerId == currentUserId.Value && userIds.Contains(f.FollowingId))
+                .Select(f => f.FollowingId)
+                .ToListAsync()).ToHashSet()
+            : new HashSet<Guid>();
+
+        return users.Select(user =>
+        {
+            var (status, requestId) = relationships.GetValueOrDefault(user.Id, ("None", null));
+            return new PublicUserProfileDto
             {
                 Id = user.Id,
                 Username = user.Username,
                 DisplayName = user.DisplayName,
                 AvatarUrl = user.AvatarUrl,
                 Bio = user.Bio,
-                IsFollowing = isFollowing,
+                FriendCount = friendCounts.GetValueOrDefault(user.Id, 0),
+                IsFollowing = currentUserId.HasValue && currentUserId.Value != user.Id && followingIds.Contains(user.Id),
+                FriendshipStatus = status,
+                FriendRequestId = requestId,
                 CreatedAt = user.CreatedAt
-            });
+            };
+        }).ToList();
+    }
+
+    private async Task<PublicUserProfileDto> BuildPublicProfileAsync(User user, Guid? currentUserId)
+    {
+        var followerCount = await _context.Follows.CountAsync(f => f.FollowingId == user.Id);
+        var followingCount = await _context.Follows.CountAsync(f => f.FollowerId == user.Id);
+        var friendCount = await FriendshipLookupHelper.GetFriendCountAsync(_context, user.Id);
+        var postCount = await _context.Posts.CountAsync(p => p.UserId == user.Id && !p.IsDeleted);
+
+        bool isFollowing = false;
+        if (currentUserId.HasValue && currentUserId.Value != user.Id)
+        {
+            isFollowing = await _context.Follows.AnyAsync(f => f.FollowerId == currentUserId.Value && f.FollowingId == user.Id);
         }
-        return results;
+
+        var (friendshipStatus, friendRequestId) = await FriendshipLookupHelper.GetRelationshipAsync(_context, currentUserId, user.Id);
+
+        return new PublicUserProfileDto
+        {
+            Id = user.Id,
+            Username = user.Username,
+            DisplayName = user.DisplayName,
+            AvatarUrl = user.AvatarUrl,
+            Bio = user.Bio,
+            FollowerCount = followerCount,
+            FollowingCount = followingCount,
+            FriendCount = friendCount,
+            PostCount = postCount,
+            IsFollowing = isFollowing,
+            FriendshipStatus = friendshipStatus,
+            FriendRequestId = friendRequestId,
+            CreatedAt = user.CreatedAt
+        };
     }
 
     public async Task<UserDto> UpdateProfileAsync(Guid userId, UpdateUserRequest request)
@@ -318,8 +316,10 @@ public class UserService : IUserService
         return await MapToDto(user);
     }
 
-    private async Task<UserDto> MapToDto(User user)
+    private async Task<UserDto> MapToDto(User user, Guid? currentUserId = null)
     {
+        var (friendshipStatus, friendRequestId) = await FriendshipLookupHelper.GetRelationshipAsync(_context, currentUserId, user.Id);
+
         return new UserDto
         {
             Id = user.Id,
@@ -332,7 +332,10 @@ public class UserService : IUserService
             IsActive = user.IsActive,
             FollowerCount = await _context.Follows.CountAsync(f => f.FollowingId == user.Id),
             FollowingCount = await _context.Follows.CountAsync(f => f.FollowerId == user.Id),
+            FriendCount = await FriendshipLookupHelper.GetFriendCountAsync(_context, user.Id),
             PostCount = await _context.Posts.CountAsync(p => p.UserId == user.Id),
+            FriendshipStatus = friendshipStatus,
+            FriendRequestId = friendRequestId,
             CreatedAt = user.CreatedAt
         };
     }

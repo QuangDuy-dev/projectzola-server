@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using MySocialApp.Application.Common;
 using MySocialApp.Application.DTOs.Chat;
 using MySocialApp.Application.DTOs.Common;
 using MySocialApp.Application.Interfaces;
@@ -84,12 +85,35 @@ public class ChatService : IChatService
 
         var onlineUserIds = await GetOnlineUserSetAsync(allMemberIds);
 
-        var dtos = conversations.Select(c => MapConversationToDto(
-            c,
-            userId,
-            onlineUserIds,
-            unreadCounts.GetValueOrDefault(c.Id, 0),
-            pinnedCounts.GetValueOrDefault(c.Id, 0))).ToList();
+        var directPeerIds = conversations
+            .Where(c => c.Type == ConversationType.Direct)
+            .SelectMany(c => c.Members.Where(m => m.UserId != userId).Select(m => m.UserId))
+            .Distinct()
+            .ToList();
+
+        var friendshipsByPeer = await FriendshipLookupHelper.GetBatchRelationshipsAsync(_context, userId, directPeerIds);
+
+        var dtos = conversations.Select(c =>
+        {
+            (string Status, Guid? RequestId)? rel = null;
+            if (c.Type == ConversationType.Direct)
+            {
+                var otherMember = c.Members.FirstOrDefault(m => m.UserId != userId);
+                if (otherMember != null)
+                {
+                    rel = friendshipsByPeer.GetValueOrDefault(otherMember.UserId, ("None", null));
+                }
+            }
+
+            return MapConversationToDto(
+                c,
+                userId,
+                onlineUserIds,
+                unreadCounts.GetValueOrDefault(c.Id, 0),
+                pinnedCounts.GetValueOrDefault(c.Id, 0),
+                rel?.Status ?? "None",
+                rel?.RequestId);
+        }).ToList();
 
         return new PagedResult<ConversationDto>
         {
@@ -140,8 +164,9 @@ public class ChatService : IChatService
                 unreadQuery = unreadQuery.Where(m => m.CreatedAt > currentMember.LastReadAt.Value);
             }
             var unreadCount = await unreadQuery.CountAsync();
+            var (relStatus, relId) = await FriendshipLookupHelper.GetRelationshipAsync(_context, userId, participantId);
 
-            return MapConversationToDto(existing, userId, onlineSet, unreadCount, pinnedCount);
+            return MapConversationToDto(existing, userId, onlineSet, unreadCount, pinnedCount, relStatus, relId);
         }
 
         var conversation = new Conversation
@@ -160,7 +185,8 @@ public class ChatService : IChatService
             .FirstAsync(c => c.Id == conversation.Id);
 
         var newOnlineSet = await GetOnlineUserSetAsync(saved.Members.Select(m => m.UserId));
-        return MapConversationToDto(saved, userId, newOnlineSet, unreadCount: 0, pinnedCount: 0);
+        var (newRelStatus, newRelId) = await FriendshipLookupHelper.GetRelationshipAsync(_context, userId, participantId);
+        return MapConversationToDto(saved, userId, newOnlineSet, unreadCount: 0, pinnedCount: 0, newRelStatus, newRelId);
     }
 
     public async Task<PagedResult<MessageDto>> GetMessagesAsync(Guid conversationId, Guid userId, PaginationParams pagination)
@@ -473,10 +499,14 @@ public class ChatService : IChatService
         Guid currentUserId,
         HashSet<Guid> onlineUserIds,
         int unreadCount,
-        int pinnedCount)
+        int pinnedCount,
+        string friendshipStatus = "None",
+        Guid? friendRequestId = null)
     {
         var lastMsg = conv.Messages.OrderByDescending(m => m.CreatedAt).FirstOrDefault();
         var currentMember = conv.Members.FirstOrDefault(m => m.UserId == currentUserId);
+        var isDirect = conv.Type == ConversationType.Direct;
+        var isFriend = isDirect && string.Equals(friendshipStatus, "Accepted", StringComparison.Ordinal);
 
         return new ConversationDto
         {
@@ -493,18 +523,25 @@ public class ChatService : IChatService
             PinnedCount = pinnedCount,
             MutedUntil = currentMember?.MutedUntil,
             CurrentUserRole = currentMember?.Role.ToString(),
-            Members = conv.Members.Select(m => new ConversationMemberDto
+            IsFriend = isFriend,
+            FriendshipStatus = isDirect ? friendshipStatus : "None",
+            FriendRequestId = isDirect ? friendRequestId : null,
+            Members = conv.Members.Select(m =>
             {
-                UserId = m.UserId,
-                Username = m.User?.Username ?? string.Empty,
-                DisplayName = m.User?.DisplayName ?? string.Empty,
-                AvatarUrl = m.User?.AvatarUrl,
-                Role = m.Role.ToString(),
-                Nickname = m.Nickname,
-                MutedUntil = m.MutedUntil,
-                IsOnline = onlineUserIds.Contains(m.UserId),
-                LastSeenAt = m.User?.LastSeenAt,
-                LastReadAt = m.LastReadAt
+                var hideOtherPresence = isDirect && !isFriend && m.UserId != currentUserId;
+                return new ConversationMemberDto
+                {
+                    UserId = m.UserId,
+                    Username = m.User?.Username ?? string.Empty,
+                    DisplayName = m.User?.DisplayName ?? string.Empty,
+                    AvatarUrl = m.User?.AvatarUrl,
+                    Role = m.Role.ToString(),
+                    Nickname = m.Nickname,
+                    MutedUntil = m.MutedUntil,
+                    IsOnline = !hideOtherPresence && onlineUserIds.Contains(m.UserId),
+                    LastSeenAt = hideOtherPresence ? null : m.User?.LastSeenAt,
+                    LastReadAt = m.LastReadAt
+                };
             }).ToList(),
             LastMessage = lastMsg != null ? MapMessageToDto(lastMsg, currentUserId) : null,
             UnreadCount = unreadCount,
@@ -526,6 +563,7 @@ public class ChatService : IChatService
             Content = msg.IsDeleted ? DeletedMessagePlaceholder : msg.Content,
             ClientMessageId = msg.ClientMessageId,
             IsDeleted = msg.IsDeleted,
+            IsAutoReply = msg.IsAutoReply,
             CreatedAt = msg.CreatedAt,
             EditedAt = msg.EditedAt,
             ReplyToMessageId = msg.ReplyToMessageId,

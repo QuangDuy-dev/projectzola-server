@@ -15,6 +15,9 @@ public class ConversationDto
     public int PinnedCount { get; set; }
     public DateTime? MutedUntil { get; set; }
     public string? CurrentUserRole { get; set; }
+    public bool IsFriend { get; set; }
+    public string FriendshipStatus { get; set; } = "None";
+    public Guid? FriendRequestId { get; set; }
     public List<ConversationMemberDto> Members { get; set; } = new();
     public MessageDto? LastMessage { get; set; }
     public int UnreadCount { get; set; }

@@ -354,4 +354,74 @@ public class AuthServiceTests
         var user = await context.Users.FindAsync(s1.User.Id);
         Assert.Equal(2, user!.TokenVersion);
     }
+
+    [Fact]
+    public async Task Login_WithEmailOrIdentifier_MatchesNormalizedEmailAndTrimsInput()
+    {
+        using var context = TestDbContextFactory.Create(nameof(Login_WithEmailOrIdentifier_MatchesNormalizedEmailAndTrimsInput));
+        var (authService, otpService) = CreateServices(context);
+
+        var otp = await otpService.SendOtpAsync("EmailLogin@Example.com", "Register");
+        await authService.RegisterAsync(new RegisterRequest
+        {
+            Username = "emailloginuser",
+            Email = "EmailLogin@Example.com",
+            Password = "Password123!",
+            DisplayName = "Email Login User",
+            OtpCode = otp.DevOtpHint!
+        });
+
+        var byUsernameFieldWithEmail = await authService.LoginAsync(new LoginRequest
+        {
+            Username = "  EMAILLOGIN@example.COM  ",
+            Password = "Password123!"
+        });
+        Assert.Equal("emailloginuser", byUsernameFieldWithEmail.User.Username);
+
+        var byIdentifierField = await authService.LoginAsync(new LoginRequest
+        {
+            Identifier = "  emaillogin@example.com ",
+            Password = "Password123!"
+        });
+        Assert.Equal("emailloginuser", byIdentifierField.User.Username);
+
+        var byEmailField = await authService.LoginAsync(new LoginRequest
+        {
+            Email = "EmailLogin@Example.com",
+            Password = "Password123!"
+        });
+        Assert.Equal("emailloginuser", byEmailField.User.Username);
+
+        var byTrimmedUsername = await authService.LoginAsync(new LoginRequest
+        {
+            Identifier = "  emailloginuser  ",
+            Password = "Password123!"
+        });
+        Assert.Equal("emailloginuser", byTrimmedUsername.User.Username);
+    }
+
+    [Fact]
+    public async Task Login_InvalidUserOrPassword_ThrowsGenericErrorMessage()
+    {
+        using var context = TestDbContextFactory.Create(nameof(Login_InvalidUserOrPassword_ThrowsGenericErrorMessage));
+        var (authService, otpService) = CreateServices(context);
+
+        var otp = await otpService.SendOtpAsync("generic@example.com", "Register");
+        await authService.RegisterAsync(new RegisterRequest
+        {
+            Username = "genericuser",
+            Email = "generic@example.com",
+            Password = "Password123!",
+            DisplayName = "Generic User",
+            OtpCode = otp.DevOtpHint!
+        });
+
+        var exUnknown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            authService.LoginAsync(new LoginRequest { Identifier = "missing@example.com", Password = "Password123!" }));
+        Assert.Equal("Invalid username/email or password.", exUnknown.Message);
+
+        var exWrongPw = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            authService.LoginAsync(new LoginRequest { Identifier = "generic@example.com", Password = "WrongPassword!" }));
+        Assert.Equal("Invalid username/email or password.", exWrongPw.Message);
+    }
 }

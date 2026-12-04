@@ -12,5 +12,7 @@ public enum NotificationType
     OrderShipping = 7,
     OrderDelivered = 8,
     OrderCancelled = 9,
-    SystemAnnouncement = 10
+    SystemAnnouncement = 10,
+    FriendRequestReceived = 11,
+    FriendRequestAccepted = 12
 }

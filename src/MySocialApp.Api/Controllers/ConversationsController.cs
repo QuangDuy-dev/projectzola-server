@@ -23,8 +23,10 @@ public class ConversationsController : ControllerBase
     private readonly IChatMediaService _chatMediaService;
     private readonly IChatInteractionService _chatInteractionService;
     private readonly IUserService _userService;
+    private readonly IAutoReplyService _autoReplyService;
     private readonly IApplicationDbContext _context;
     private readonly IHubContext<ChatHub, IChatClient> _hubContext;
+    private readonly ILogger<ConversationsController> _logger;
 
     public ConversationsController(
         IChatService chatService,
@@ -32,16 +34,20 @@ public class ConversationsController : ControllerBase
         IChatMediaService chatMediaService,
         IChatInteractionService chatInteractionService,
         IUserService userService,
+        IAutoReplyService autoReplyService,
         IApplicationDbContext context,
-        IHubContext<ChatHub, IChatClient> hubContext)
+        IHubContext<ChatHub, IChatClient> hubContext,
+        ILogger<ConversationsController> logger)
     {
         _chatService = chatService;
         _groupChatService = groupChatService;
         _chatMediaService = chatMediaService;
         _chatInteractionService = chatInteractionService;
         _userService = userService;
+        _autoReplyService = autoReplyService;
         _context = context;
         _hubContext = hubContext;
+        _logger = logger;
     }
 
     private Guid GetCurrentUserId()
@@ -190,9 +196,11 @@ public class ConversationsController : ControllerBase
         }
 
         var result = await _chatService.GetOrCreateConversationAsync(userId, participantId);
+        var participantView = await _chatService.GetOrCreateConversationAsync(participantId, userId);
 
-        // Notify both participants so the conversation appears in their conversation lists immediately
-        await _hubContext.Clients.Groups(new[] { $"user:{participantId}", $"user:{userId}" }).ConversationUpdated(result);
+        // Notify both participants with their own viewer-scoped presence/friendship state
+        await _hubContext.Clients.Group($"user:{userId}").ConversationUpdated(result);
+        await _hubContext.Clients.Group($"user:{participantId}").ConversationUpdated(participantView);
 
         return Ok(ApiResponse<ConversationDto>.SuccessResponse(result));
     }
@@ -217,10 +225,12 @@ public class ConversationsController : ControllerBase
     public async Task<ActionResult<ApiResponse<MessageDto>>> SendMessage(Guid id, [FromBody] SendMessageRequest request)
     {
         var userId = GetCurrentUserId();
+        var ct = HttpContext.RequestAborted;
         var result = await _chatService.SendMessageAsync(id, userId, request);
 
-        var targetGroups = await BuildTargetGroupsAsync(id, ct: HttpContext.RequestAborted);
+        var targetGroups = await BuildTargetGroupsAsync(id, ct: ct);
         await _hubContext.Clients.Groups(targetGroups).ReceiveMessage(result);
+        await TrySendAutoReplyAsync(id, result.Id, targetGroups, ct);
 
         return Created("", ApiResponse<MessageDto>.SuccessResponse(result, "Message sent."));
     }
@@ -678,6 +688,7 @@ public class ConversationsController : ControllerBase
 
             var targetGroups = await BuildTargetGroupsAsync(id, ct: ct);
             await _hubContext.Clients.Groups(targetGroups).ReceiveMessage(result);
+            await TrySendAutoReplyAsync(id, result.Id, targetGroups, ct);
 
             return Created("", ApiResponse<MessageDto>.SuccessResponse(result, "Media message sent."));
         }
@@ -720,8 +731,29 @@ public class ConversationsController : ControllerBase
 
         var targetGroups = await BuildTargetGroupsAsync(id, ct: ct);
         await _hubContext.Clients.Groups(targetGroups).ReceiveMessage(result);
+        await TrySendAutoReplyAsync(id, result.Id, targetGroups, ct);
 
         return Created("", ApiResponse<MessageDto>.SuccessResponse(result, "Voice message sent."));
+    }
+
+    private async Task TrySendAutoReplyAsync(
+        Guid conversationId,
+        Guid triggeringMessageId,
+        IReadOnlyList<string> targetGroups,
+        CancellationToken ct)
+    {
+        try
+        {
+            var autoReply = await _autoReplyService.TryGenerateAutoReplyAsync(conversationId, triggeringMessageId, ct);
+            if (autoReply != null)
+            {
+                await _hubContext.Clients.Groups(targetGroups).ReceiveMessage(autoReply);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to generate auto-reply in conversation {ConversationId}", conversationId);
+        }
     }
 
     [HttpGet("{id}/pinned-messages")]

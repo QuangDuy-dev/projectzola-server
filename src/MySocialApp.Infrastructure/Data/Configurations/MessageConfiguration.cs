@@ -20,6 +20,7 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.Property(m => m.MentionedUserIdsJson).HasMaxLength(4000);
         builder.Property(m => m.MentionAll).HasDefaultValue(false).ValueGeneratedNever();
         builder.Property(m => m.IsPinned).HasDefaultValue(false).ValueGeneratedNever();
+        builder.Property(m => m.IsAutoReply).HasDefaultValue(false).ValueGeneratedNever();
 
         builder.HasOne(m => m.Conversation)
             .WithMany(c => c.Messages)

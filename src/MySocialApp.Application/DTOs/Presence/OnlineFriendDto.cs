@@ -9,7 +9,7 @@ public class OnlineFriendDto
     public bool IsOnline { get; set; }
     public DateTime? LastSeenAt { get; set; }
     /// <summary>
-    /// "MutualFollow" | "DirectContact"
+    /// "Friend"
     /// </summary>
     public string Relationship { get; set; } = string.Empty;
 }

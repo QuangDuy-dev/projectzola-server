@@ -9,4 +9,7 @@ public class UserSearchDto
     public string? Bio { get; set; }
     public string Role { get; set; } = string.Empty;
     public int FollowersCount { get; set; }
+    public int FriendCount { get; set; }
+    public string FriendshipStatus { get; set; } = "None";
+    public Guid? FriendRequestId { get; set; }
 }

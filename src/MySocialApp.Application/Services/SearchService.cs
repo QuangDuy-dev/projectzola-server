@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using MySocialApp.Application.Common;
 using MySocialApp.Application.DTOs.Common;
 using MySocialApp.Application.DTOs.Posts;
 using MySocialApp.Application.DTOs.Search;
@@ -180,7 +181,7 @@ public class SearchService : ISearchService
         };
 
         if (isAll || type == "users")
-            response.Users = await QueryUsersAsync(lowerQuery, sort, minDate, effectivePage, effectivePageSize);
+            response.Users = await QueryUsersAsync(lowerQuery, sort, minDate, effectivePage, effectivePageSize, currentUserId);
 
         if (isAll || type == "posts")
             response.Posts = await QueryPostsAsync(lowerQuery, sort, minDate, shortsOnly: false, effectivePage, effectivePageSize, currentUserId);
@@ -203,7 +204,7 @@ public class SearchService : ISearchService
         if (lowerQuery == null)
             return new SearchSuggestionsDto();
 
-        var users = await QueryUsersAsync(lowerQuery, "relevance", null, 1, 3);
+        var users = await QueryUsersAsync(lowerQuery, "relevance", null, 1, 3, currentUserId);
         var products = await QueryProductsAsync(lowerQuery, "relevance", null, 1, 3);
         var shops = await QueryShopsAsync(lowerQuery, "relevance", null, 1, 2);
         var posts = await QueryPostsAsync(lowerQuery, "relevance", null, shortsOnly: false, 1, 2, currentUserId);
@@ -241,7 +242,7 @@ public class SearchService : ISearchService
     }
 
     private async Task<PagedResult<UserSearchDto>> QueryUsersAsync(
-        string? lowerQuery, string sort, DateTime? minDate, int page, int pageSize)
+        string? lowerQuery, string sort, DateTime? minDate, int page, int pageSize, Guid? currentUserId = null)
     {
         var query = _context.Users
             .AsNoTracking()
@@ -295,6 +296,21 @@ public class SearchService : ISearchService
                 FollowersCount = u.Followers.Count
             })
             .ToListAsync();
+
+        if (items.Count > 0)
+        {
+            var userIds = items.Select(i => i.Id).ToList();
+            var friendCounts = await FriendshipLookupHelper.GetBatchFriendCountsAsync(_context, userIds);
+            var relationships = await FriendshipLookupHelper.GetBatchRelationshipsAsync(_context, currentUserId, userIds);
+
+            foreach (var item in items)
+            {
+                item.FriendCount = friendCounts.GetValueOrDefault(item.Id, 0);
+                var (status, requestId) = relationships.GetValueOrDefault(item.Id, ("None", null));
+                item.FriendshipStatus = status;
+                item.FriendRequestId = requestId;
+            }
+        }
 
         return new PagedResult<UserSearchDto>
         {

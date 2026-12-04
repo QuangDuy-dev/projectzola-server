@@ -40,7 +40,8 @@ public class PresenceController : ControllerBase
             return Ok(ApiResponse<List<UserPresenceStatusDto>>.SuccessResponse(new List<UserPresenceStatusDto>()));
         }
 
-        var result = await _presenceQueryService.GetBatchPresenceAsync(request.UserIds, HttpContext.RequestAborted);
+        var userId = GetCurrentUserId();
+        var result = await _presenceQueryService.GetBatchPresenceAsync(userId, request.UserIds, HttpContext.RequestAborted);
         return Ok(ApiResponse<List<UserPresenceStatusDto>>.SuccessResponse(result.ToList()));
     }
 }

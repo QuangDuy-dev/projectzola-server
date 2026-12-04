@@ -19,6 +19,20 @@ public class FeedService : IFeedService
 
     public async Task<CursorPagedResult<FeedPostDto>> GetSocialFeedAsync(Guid currentUserId, int limit = 20, string? cursor = null)
     {
+        return await GetPrioritizedFeedAsync(currentUserId, limit, cursor, videoOnly: false);
+    }
+
+    public async Task<CursorPagedResult<FeedPostDto>> GetVideoFeedAsync(Guid currentUserId, int limit = 10, string? cursor = null)
+    {
+        return await GetPrioritizedFeedAsync(currentUserId, limit, cursor, videoOnly: true);
+    }
+
+    private async Task<CursorPagedResult<FeedPostDto>> GetPrioritizedFeedAsync(
+        Guid currentUserId,
+        int limit,
+        string? cursor,
+        bool videoOnly)
+    {
         if (limit < 1 || limit > 50)
             throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be between 1 and 50.");
 
@@ -38,6 +52,11 @@ public class FeedService : IFeedService
             var fallbackQuery = _context.Posts
                 .AsNoTracking()
                 .Where(p => !feedAuthorIds.Contains(p.UserId) && p.User.IsActive);
+
+            if (videoOnly)
+            {
+                fallbackQuery = fallbackQuery.Where(p => p.Media.Any(m => m.MediaType == MediaType.Video));
+            }
 
             fallbackQuery = fallbackQuery.Where(p => p.CreatedAt < decodedCursor.CreatedAt
                 || (p.CreatedAt == decodedCursor.CreatedAt && p.Id < decodedCursor.PostId));
@@ -72,6 +91,11 @@ public class FeedService : IFeedService
             .AsNoTracking()
             .Where(p => feedAuthorIds.Contains(p.UserId) && p.User.IsActive);
 
+        if (videoOnly)
+        {
+            followQuery = followQuery.Where(p => p.Media.Any(m => m.MediaType == MediaType.Video));
+        }
+
         if (decodedCursor != null)
         {
             followQuery = followQuery.Where(p => p.CreatedAt < decodedCursor.CreatedAt
@@ -99,6 +123,11 @@ public class FeedService : IFeedService
                 .AsNoTracking()
                 .Where(p => !feedAuthorIds.Contains(p.UserId) && p.User.IsActive && !existingPostIds.Contains(p.Id));
 
+            if (videoOnly)
+            {
+                fallbackQuery = fallbackQuery.Where(p => p.Media.Any(m => m.MediaType == MediaType.Video));
+            }
+
             var fallbackItems = await ProjectToDto(
                 fallbackQuery.OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id),
                 currentUserId,
@@ -123,54 +152,6 @@ public class FeedService : IFeedService
             var lastItem = finalItems.Last();
             bool isLastItemFallback = fallbackItemIds.Contains(lastItem.Id);
             nextCursor = FeedCursorCodec.Encode(lastItem.CreatedAt, lastItem.Id, isFallback: isLastItemFallback);
-        }
-
-        return new CursorPagedResult<FeedPostDto>
-        {
-            Items = finalItems,
-            NextCursor = nextCursor,
-            HasMore = hasMore
-        };
-    }
-
-    public async Task<CursorPagedResult<FeedPostDto>> GetVideoFeedAsync(Guid currentUserId, int limit = 10, string? cursor = null)
-    {
-        if (limit < 1 || limit > 50)
-            throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be between 1 and 50.");
-
-        var decodedCursor = FeedCursorCodec.Decode(cursor);
-
-        var followedUserIds = await _context.Follows
-            .Where(f => f.FollowerId == currentUserId)
-            .Select(f => f.FollowingId)
-            .ToListAsync();
-
-        var videoQuery = _context.Posts
-            .AsNoTracking()
-            .Where(p => p.User.IsActive && p.Media.Any(m => m.MediaType == MediaType.Video));
-
-        if (decodedCursor != null)
-        {
-            videoQuery = videoQuery.Where(p => p.CreatedAt < decodedCursor.CreatedAt
-                || (p.CreatedAt == decodedCursor.CreatedAt && p.Id < decodedCursor.PostId));
-        }
-
-        var orderedVideoQuery = videoQuery
-            .OrderByDescending(p => p.CreatedAt)
-            .ThenByDescending(p => p.Id);
-
-        var rawItems = await ProjectToDto(orderedVideoQuery, currentUserId, followedUserIds)
-            .Take(limit + 1)
-            .ToListAsync();
-
-        bool hasMore = rawItems.Count > limit;
-        var finalItems = hasMore ? rawItems.Take(limit).ToList() : rawItems;
-
-        string? nextCursor = null;
-        if (hasMore && finalItems.Count > 0)
-        {
-            var lastItem = finalItems.Last();
-            nextCursor = FeedCursorCodec.Encode(lastItem.CreatedAt, lastItem.Id);
         }
 
         return new CursorPagedResult<FeedPostDto>

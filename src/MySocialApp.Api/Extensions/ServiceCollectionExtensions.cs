@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -10,6 +11,7 @@ using MySocialApp.Application.Options;
 using MySocialApp.Application.Services;
 using MySocialApp.Infrastructure.Data;
 using MySocialApp.Infrastructure.Services;
+using Npgsql;
 
 namespace MySocialApp.Api.Extensions;
 
@@ -17,12 +19,76 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddDatabase(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddDbContext<MySocialAppDbContext>(options =>
-            options.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
+        var rawConnectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? configuration["DATABASE_URL"]
+            ?? throw new InvalidOperationException("Database connection string is not configured.");
+
+        var provider = configuration["Database:Provider"];
+        var isPostgres = string.Equals(provider, "PostgreSQL", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(provider, "Postgres", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(provider, "Npgsql", StringComparison.OrdinalIgnoreCase)
+            || rawConnectionString.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase)
+            || rawConnectionString.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase);
+
+        if (isPostgres)
+        {
+            var npgsqlConnectionString = NormalizePostgresConnectionString(rawConnectionString);
+            services.AddDbContext<MySocialAppDbContext>(options =>
+                options.UseNpgsql(npgsqlConnectionString));
+        }
+        else
+        {
+            services.AddDbContext<MySocialAppDbContext>(options =>
+                options.UseSqlServer(rawConnectionString));
+        }
 
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<MySocialAppDbContext>());
 
         return services;
+    }
+
+    private static string NormalizePostgresConnectionString(string connectionString)
+    {
+        if (!connectionString.StartsWith("postgres://", StringComparison.OrdinalIgnoreCase) &&
+            !connectionString.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
+        {
+            return connectionString;
+        }
+
+        var uri = new Uri(connectionString);
+        var userInfo = uri.UserInfo.Split(':', 2);
+        var builder = new NpgsqlConnectionStringBuilder
+        {
+            Host = uri.Host,
+            Port = uri.IsDefaultPort ? 5432 : uri.Port,
+            Database = uri.AbsolutePath.TrimStart('/'),
+            Username = Uri.UnescapeDataString(userInfo[0]),
+            Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : string.Empty,
+            SslMode = SslMode.Require
+        };
+
+        var query = uri.Query.TrimStart('?');
+        if (!string.IsNullOrEmpty(query))
+        {
+            foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = pair.Split('=', 2);
+                if (kv.Length != 2) continue;
+                var key = Uri.UnescapeDataString(kv[0]).ToLowerInvariant();
+                var value = Uri.UnescapeDataString(kv[1]);
+
+                if (key == "sslmode" && Enum.TryParse<SslMode>(value, ignoreCase: true, out var sslMode))
+                {
+                    builder.SslMode = sslMode;
+                }
+                else if (key == "channel_binding" && Enum.TryParse<ChannelBinding>(value, ignoreCase: true, out var channelBinding))
+                {
+                    builder.ChannelBinding = channelBinding;
+                }
+            }
+        }
+
+        return builder.ConnectionString;
     }
 
     public static IServiceCollection AddJwtAuthentication(this IServiceCollection services, IConfiguration configuration)
@@ -136,6 +202,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IOtpService, OtpService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IFriendService, FriendService>();
+        services.AddScoped<IAutoReplyService, AutoReplyService>();
         services.AddScoped<IPostService, PostService>();
         services.AddScoped<IFeedService, FeedService>();
         services.AddScoped<ICommentService, CommentService>();
@@ -158,7 +226,16 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IFileValidator, FileValidator>();
         services.AddScoped<IMediaProcessingService, MediaProcessingService>();
         services.AddScoped<IImageProcessingService, ImageProcessingService>();
-        services.AddScoped<IMediaStorageService, LocalMediaStorageService>();
+        var storageProvider = configuration?[$"{MediaStorageOptions.SectionName}:Provider"];
+        if (string.Equals(storageProvider, "R2", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(storageProvider, "S3", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IMediaStorageService, S3MediaStorageService>();
+        }
+        else
+        {
+            services.AddScoped<IMediaStorageService, LocalMediaStorageService>();
+        }
 
         // Realtime notification sender
         services.AddScoped<IRealtimeNotificationSender, SignalRNotificationSender>();
@@ -178,6 +255,13 @@ public static class ServiceCollectionExtensions
             var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<OllamaOptions>>().Value;
             client.BaseAddress = new Uri(options.BaseUrl);
             client.Timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+
+            if (!string.IsNullOrWhiteSpace(options.ApiKey))
+            {
+                var apiKey = options.ApiKey.Trim();
+                client.DefaultRequestHeaders.TryAddWithoutValidation("X-API-Key", apiKey);
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            }
         });
 
         services.AddSingleton<IAppKnowledgeService, AppKnowledgeService>();

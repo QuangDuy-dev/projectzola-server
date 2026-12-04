@@ -617,4 +617,44 @@ public class FeedPaginationAndVideoTests : IClassFixture<WebApplicationFactory<P
         Assert.Contains("/api/feed", content);
         Assert.Contains("/api/feed/videos", content);
     }
+
+    [Fact]
+    public async Task VideoFeed_PrioritizesFollowedAndOwnVideosBeforePublicFallback_WithCursor()
+    {
+        var (context, service) = CreateService(Guid.NewGuid().ToString());
+        var userA = CreateUser("vf_userA");
+        var userB = CreateUser("vf_userB"); // Followed
+        var userC = CreateUser("vf_userC"); // Not followed (stranger)
+        context.Users.AddRange(userA, userB, userC);
+        context.Follows.Add(new Follow { FollowerId = userA.Id, FollowingId = userB.Id });
+
+        var now = DateTime.UtcNow;
+
+        var ownVideo = new Post { Id = Guid.NewGuid(), UserId = userA.Id, Content = "A Own Video", CreatedAt = now.AddMinutes(-30) };
+        var followedVideo = new Post { Id = Guid.NewGuid(), UserId = userB.Id, Content = "B Followed Video", CreatedAt = now.AddMinutes(-20) };
+        var strangerNewerVideo = new Post { Id = Guid.NewGuid(), UserId = userC.Id, Content = "C Stranger Newer Video", CreatedAt = now.AddMinutes(-5) };
+        var strangerOlderVideo = new Post { Id = Guid.NewGuid(), UserId = userC.Id, Content = "C Stranger Older Video", CreatedAt = now.AddMinutes(-40) };
+
+        context.Posts.AddRange(ownVideo, followedVideo, strangerNewerVideo, strangerOlderVideo);
+        context.PostMedia.AddRange(
+            new PostMedia { Id = Guid.NewGuid(), PostId = ownVideo.Id, MediaType = MediaType.Video, StorageUrl = "/v1.mp4" },
+            new PostMedia { Id = Guid.NewGuid(), PostId = followedVideo.Id, MediaType = MediaType.Video, StorageUrl = "/v2.mp4" },
+            new PostMedia { Id = Guid.NewGuid(), PostId = strangerNewerVideo.Id, MediaType = MediaType.Video, StorageUrl = "/v3.mp4" },
+            new PostMedia { Id = Guid.NewGuid(), PostId = strangerOlderVideo.Id, MediaType = MediaType.Video, StorageUrl = "/v4.mp4" }
+        );
+        await context.SaveChangesAsync();
+
+        var page1 = await service.GetVideoFeedAsync(userA.Id, limit: 2);
+        Assert.Equal(2, page1.Items.Count);
+        Assert.Equal(followedVideo.Id, page1.Items[0].Id);
+        Assert.Equal(ownVideo.Id, page1.Items[1].Id);
+        Assert.True(page1.HasMore);
+        Assert.NotNull(page1.NextCursor);
+
+        var page2 = await service.GetVideoFeedAsync(userA.Id, limit: 2, cursor: page1.NextCursor);
+        Assert.Equal(2, page2.Items.Count);
+        Assert.Equal(strangerNewerVideo.Id, page2.Items[0].Id);
+        Assert.Equal(strangerOlderVideo.Id, page2.Items[1].Id);
+        Assert.False(page2.HasMore);
+    }
 }

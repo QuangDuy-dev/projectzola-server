@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using MySocialApp.Api.Extensions;
@@ -6,7 +7,16 @@ using MySocialApp.Api.Middleware;
 using MySocialApp.Application.Options;
 using MySocialApp.Infrastructure.Data;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Honor Railway / cloud container PORT environment variable over appsettings.json "Urls"
+var cloudPort = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(cloudPort))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{cloudPort.Trim()}");
+}
 
 // Enable running as a Windows Service
 builder.Host.UseWindowsService();
@@ -23,16 +33,38 @@ builder.Services.PostConfigure<MediaStorageOptions>(options =>
     options.RootPath = MediaStorageOptions.ResolveRootPath(options.RootPath, builder.Environment.ContentRootPath);
 });
 
-// CORS - allow all origins with credentials for SignalR & REST clients in development
+// CORS - restrict to configured origins in production, allow all in local development
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()?
+    .Where(o => !string.IsNullOrWhiteSpace(o))
+    .Select(o => o.Trim().TrimEnd('/'))
+    .ToArray();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowAll", policy =>
     {
-        policy.SetIsOriginAllowed(_ => true)
-              .AllowAnyMethod()
-              .AllowAnyHeader()
-              .AllowCredentials();
+        if (allowedOrigins is { Length: > 0 })
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .AllowCredentials();
+        }
+        else
+        {
+            policy.SetIsOriginAllowed(_ => true)
+                  .AllowAnyMethod()
+                  .AllowAnyHeader()
+                  .AllowCredentials();
+        }
     });
+});
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
 });
 
 var app = builder.Build();
@@ -41,11 +73,19 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<MySocialAppDbContext>();
-    context.Database.Migrate();
+    if (context.Database.IsNpgsql())
+    {
+        context.Database.EnsureCreated();
+    }
+    else
+    {
+        context.Database.Migrate();
+    }
     SeedData.Initialize(context);
 }
 
 // Configure pipeline
+app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
 // Enable Swagger UI for development and local testing
@@ -59,17 +99,20 @@ app.UseSwaggerUI(c =>
 app.UseCors("AllowAll");
 
 var mediaOptions = builder.Configuration.GetSection(MediaStorageOptions.SectionName).Get<MediaStorageOptions>() ?? new MediaStorageOptions();
-var storageRoot = MediaStorageOptions.ResolveRootPath(mediaOptions.RootPath, builder.Environment.ContentRootPath);
-if (!Directory.Exists(storageRoot))
+if (string.Equals(mediaOptions.Provider, "Local", StringComparison.OrdinalIgnoreCase))
 {
-    Directory.CreateDirectory(storageRoot);
-}
+    var storageRoot = MediaStorageOptions.ResolveRootPath(mediaOptions.RootPath, builder.Environment.ContentRootPath);
+    if (!Directory.Exists(storageRoot))
+    {
+        Directory.CreateDirectory(storageRoot);
+    }
 
-app.UseStaticFiles(new StaticFileOptions
-{
-    FileProvider = new PhysicalFileProvider(storageRoot),
-    RequestPath = mediaOptions.BaseUrl.TrimEnd('/')
-});
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(storageRoot),
+        RequestPath = mediaOptions.BaseUrl.TrimEnd('/')
+    });
+}
 
 app.UseAuthentication();
 // Personalized API responses must never be shared by browsers or reverse proxies.
@@ -87,6 +130,7 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapControllers();
 
 // SignalR Realtime Hub

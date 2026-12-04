@@ -22,6 +22,46 @@ namespace MySocialApp.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("MySocialApp.Domain.Entities.AutoReplyLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ReceiverUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("SentAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("TriggerSenderUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TriggerType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReceiverUserId");
+
+                    b.HasIndex("TriggerSenderUserId");
+
+                    b.HasIndex("ConversationId", "ReceiverUserId", "TriggerSenderUserId", "TriggerType", "SentAt");
+
+                    b.ToTable("AutoReplyLogs");
+                });
+
             modelBuilder.Entity("MySocialApp.Domain.Entities.CallSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -487,6 +527,45 @@ namespace MySocialApp.Infrastructure.Migrations
                     b.ToTable("Follows");
                 });
 
+            modelBuilder.Entity("MySocialApp.Domain.Entities.Friendship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("AcceptedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("AddresseeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Pending");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AddresseeId", "Status");
+
+                    b.HasIndex("RequesterId", "AddresseeId")
+                        .IsUnique();
+
+                    b.HasIndex("RequesterId", "Status");
+
+                    b.ToTable("Friendships");
+                });
+
             modelBuilder.Entity("MySocialApp.Domain.Entities.GroupJoinRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -558,6 +637,10 @@ namespace MySocialApp.Infrastructure.Migrations
 
                     b.Property<DateTime?>("EditedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsAutoReply")
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -1206,6 +1289,55 @@ namespace MySocialApp.Infrastructure.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("MySocialApp.Domain.Entities.UserAutoReplySetting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Audience")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("All");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("EnableFirstMessageReply")
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("EnableOfflineReply")
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("FirstMessageContent")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("OfflineCooldownMinutes")
+                        .HasColumnType("int")
+                        .HasDefaultValue(30);
+
+                    b.Property<string>("OfflineMessageContent")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("UserAutoReplySettings");
+                });
+
             modelBuilder.Entity("MySocialApp.Domain.Entities.UserSession", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1252,6 +1384,33 @@ namespace MySocialApp.Infrastructure.Migrations
                     b.HasIndex("UserId", "RevokedAt", "ExpiresAt");
 
                     b.ToTable("UserSessions");
+                });
+
+            modelBuilder.Entity("MySocialApp.Domain.Entities.AutoReplyLog", b =>
+                {
+                    b.HasOne("MySocialApp.Domain.Entities.Conversation", "Conversation")
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MySocialApp.Domain.Entities.User", "ReceiverUser")
+                        .WithMany()
+                        .HasForeignKey("ReceiverUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MySocialApp.Domain.Entities.User", "TriggerSenderUser")
+                        .WithMany()
+                        .HasForeignKey("TriggerSenderUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Conversation");
+
+                    b.Navigation("ReceiverUser");
+
+                    b.Navigation("TriggerSenderUser");
                 });
 
             modelBuilder.Entity("MySocialApp.Domain.Entities.CallSession", b =>
@@ -1457,6 +1616,25 @@ namespace MySocialApp.Infrastructure.Migrations
                     b.Navigation("Follower");
 
                     b.Navigation("Following");
+                });
+
+            modelBuilder.Entity("MySocialApp.Domain.Entities.Friendship", b =>
+                {
+                    b.HasOne("MySocialApp.Domain.Entities.User", "Addressee")
+                        .WithMany("ReceivedFriendRequests")
+                        .HasForeignKey("AddresseeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MySocialApp.Domain.Entities.User", "Requester")
+                        .WithMany("SentFriendRequests")
+                        .HasForeignKey("RequesterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Addressee");
+
+                    b.Navigation("Requester");
                 });
 
             modelBuilder.Entity("MySocialApp.Domain.Entities.GroupJoinRequest", b =>
@@ -1710,6 +1888,17 @@ namespace MySocialApp.Infrastructure.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("MySocialApp.Domain.Entities.UserAutoReplySetting", b =>
+                {
+                    b.HasOne("MySocialApp.Domain.Entities.User", "User")
+                        .WithOne("AutoReplySetting")
+                        .HasForeignKey("MySocialApp.Domain.Entities.UserAutoReplySetting", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("MySocialApp.Domain.Entities.UserSession", b =>
                 {
                     b.HasOne("MySocialApp.Domain.Entities.User", "User")
@@ -1800,6 +1989,8 @@ namespace MySocialApp.Infrastructure.Migrations
 
             modelBuilder.Entity("MySocialApp.Domain.Entities.User", b =>
                 {
+                    b.Navigation("AutoReplySetting");
+
                     b.Navigation("BuyerOrders");
 
                     b.Navigation("Cart");
@@ -1819,6 +2010,10 @@ namespace MySocialApp.Infrastructure.Migrations
                     b.Navigation("Posts");
 
                     b.Navigation("Reactions");
+
+                    b.Navigation("ReceivedFriendRequests");
+
+                    b.Navigation("SentFriendRequests");
 
                     b.Navigation("Sessions");
 

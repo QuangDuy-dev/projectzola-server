@@ -60,15 +60,27 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, string? deviceInfo = null, string? ipAddress = null)
     {
-        var user = await _context.Users.FirstOrDefaultAsync(u => u.Username == request.Username)
-            ?? throw new InvalidOperationException("Invalid username or password.");
+        var rawInput = !string.IsNullOrWhiteSpace(request.Identifier)
+            ? request.Identifier
+            : !string.IsNullOrWhiteSpace(request.Email)
+                ? request.Email
+                : request.Username;
+
+        var input = rawInput?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(input))
+            throw new InvalidOperationException("Invalid username/email or password.");
+
+        var normalized = input.ToLowerInvariant();
+        var user = await _context.Users.FirstOrDefaultAsync(u =>
+            u.Email.ToLower() == normalized || u.Username == input)
+            ?? throw new InvalidOperationException("Invalid username/email or password.");
 
         if (!user.IsActive)
             throw new InvalidOperationException("Account is deactivated.");
 
         var result = _passwordHasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
         if (result == PasswordVerificationResult.Failed)
-            throw new InvalidOperationException("Invalid username or password.");
+            throw new InvalidOperationException("Invalid username/email or password.");
 
         return await CreateSessionAndAuthResponseAsync(user, deviceInfo, ipAddress);
     }

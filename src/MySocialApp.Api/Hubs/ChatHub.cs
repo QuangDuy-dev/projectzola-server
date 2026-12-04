@@ -16,6 +16,7 @@ public class ChatHub : Hub<IChatClient>
     private readonly ICallService _callService;
     private readonly IUserPresenceService _presenceService;
     private readonly IPresenceQueryService _presenceQueryService;
+    private readonly IAutoReplyService _autoReplyService;
     private readonly IApplicationDbContext _context;
     private readonly ILogger<ChatHub> _logger;
 
@@ -24,6 +25,7 @@ public class ChatHub : Hub<IChatClient>
         ICallService callService,
         IUserPresenceService presenceService,
         IPresenceQueryService presenceQueryService,
+        IAutoReplyService autoReplyService,
         IApplicationDbContext context,
         ILogger<ChatHub> logger)
     {
@@ -31,6 +33,7 @@ public class ChatHub : Hub<IChatClient>
         _callService = callService;
         _presenceService = presenceService;
         _presenceQueryService = presenceQueryService;
+        _autoReplyService = autoReplyService;
         _context = context;
         _logger = logger;
     }
@@ -71,7 +74,12 @@ public class ChatHub : Hub<IChatClient>
         if (isNewlyOnline)
         {
             _logger.LogInformation("User {UserId} is now ONLINE", userId);
-            await Clients.Others.UserPresenceChanged(new UserPresenceDto(userId, true, DateTime.UtcNow));
+            var friendIds = await _presenceQueryService.GetAcceptedFriendIdsAsync(userId);
+            if (friendIds.Count > 0)
+            {
+                var friendGroups = friendIds.Select(id => $"user:{id}").ToList();
+                await Clients.Groups(friendGroups).UserPresenceChanged(new UserPresenceDto(userId, true, DateTime.UtcNow));
+            }
         }
 
         await base.OnConnectedAsync();
@@ -88,7 +96,12 @@ public class ChatHub : Hub<IChatClient>
                 var offlineAt = DateTime.UtcNow;
                 await _presenceQueryService.UpdateLastSeenAsync(userId);
                 _logger.LogInformation("User {UserId} is now OFFLINE", userId);
-                await Clients.Others.UserPresenceChanged(new UserPresenceDto(userId, false, offlineAt));
+                var friendIds = await _presenceQueryService.GetAcceptedFriendIdsAsync(userId);
+                if (friendIds.Count > 0)
+                {
+                    var friendGroups = friendIds.Select(id => $"user:{id}").ToList();
+                    await Clients.Groups(friendGroups).UserPresenceChanged(new UserPresenceDto(userId, false, offlineAt));
+                }
 
                 var activeCall = await _callService.GetActiveCallForUserAsync(userId);
                 if (activeCall != null)
@@ -132,6 +145,19 @@ public class ChatHub : Hub<IChatClient>
             }
 
             await Clients.Groups(targetGroups).ReceiveMessage(message);
+
+            try
+            {
+                var autoReply = await _autoReplyService.TryGenerateAutoReplyAsync(conversationId, message.Id);
+                if (autoReply != null)
+                {
+                    await Clients.Groups(targetGroups).ReceiveMessage(autoReply);
+                }
+            }
+            catch (Exception autoEx)
+            {
+                _logger.LogError(autoEx, "Error generating auto-reply in conversation {ConversationId}", conversationId);
+            }
 
             return message;
         }

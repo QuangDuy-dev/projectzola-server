@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using MySocialApp.Application.Common;
 using MySocialApp.Application.DTOs.Presence;
 using MySocialApp.Application.Interfaces;
-using MySocialApp.Domain.Enums;
 
 namespace MySocialApp.Application.Services;
 
@@ -18,68 +18,24 @@ public class PresenceQueryService : IPresenceQueryService
         _presenceService = presenceService;
     }
 
+    public async Task<IReadOnlyList<Guid>> GetAcceptedFriendIdsAsync(
+        Guid userId,
+        CancellationToken ct = default)
+    {
+        return await FriendshipLookupHelper.GetAcceptedFriendIdsAsync(_context, userId, ct);
+    }
+
     public async Task<IReadOnlyList<OnlineFriendDto>> GetOnlineFriendsAsync(
         Guid userId,
         CancellationToken ct = default)
     {
-        // 1. Mutual Follow: userId follows other AND other follows userId
-        var followingIds = await _context.Follows
-            .AsNoTracking()
-            .Where(f => f.FollowerId == userId)
-            .Select(f => f.FollowingId)
-            .ToListAsync(ct);
-
-        HashSet<Guid> mutualFollowIds;
-        if (followingIds.Count == 0)
-        {
-            mutualFollowIds = new HashSet<Guid>();
-        }
-        else
-        {
-            var mutualList = await _context.Follows
-                .AsNoTracking()
-                .Where(f => f.FollowingId == userId && followingIds.Contains(f.FollowerId))
-                .Select(f => f.FollowerId)
-                .ToListAsync(ct);
-
-            mutualFollowIds = mutualList.ToHashSet();
-        }
-
-        // 2. Direct Contact: other users sharing a ConversationType.Direct conversation with userId
-        var directConversationIds = await _context.ConversationMembers
-            .AsNoTracking()
-            .Where(cm => cm.UserId == userId && cm.Conversation.Type == ConversationType.Direct)
-            .Select(cm => cm.ConversationId)
-            .ToListAsync(ct);
-
-        HashSet<Guid> directContactIds;
-        if (directConversationIds.Count == 0)
-        {
-            directContactIds = new HashSet<Guid>();
-        }
-        else
-        {
-            var contactList = await _context.ConversationMembers
-                .AsNoTracking()
-                .Where(cm => directConversationIds.Contains(cm.ConversationId) && cm.UserId != userId)
-                .Select(cm => cm.UserId)
-                .Distinct()
-                .ToListAsync(ct);
-
-            directContactIds = contactList.ToHashSet();
-        }
-
-        var allContactIds = mutualFollowIds
-            .Union(directContactIds)
-            .Where(id => id != userId)
-            .ToList();
-
-        if (allContactIds.Count == 0)
+        var friendIds = await FriendshipLookupHelper.GetAcceptedFriendIdsAsync(_context, userId, ct);
+        if (friendIds.Count == 0)
             return Array.Empty<OnlineFriendDto>();
 
         var users = await _context.Users
             .AsNoTracking()
-            .Where(u => allContactIds.Contains(u.Id) && u.IsActive)
+            .Where(u => friendIds.Contains(u.Id) && u.IsActive)
             .Select(u => new
             {
                 u.Id,
@@ -104,7 +60,7 @@ public class PresenceQueryService : IPresenceQueryService
                 AvatarUrl = u.AvatarUrl,
                 IsOnline = onlineSet.Contains(u.Id),
                 LastSeenAt = u.LastSeenAt,
-                Relationship = mutualFollowIds.Contains(u.Id) ? "MutualFollow" : "DirectContact"
+                Relationship = "Friend"
             })
             .OrderByDescending(x => x.IsOnline)
             .ThenByDescending(x => x.LastSeenAt)
@@ -113,6 +69,7 @@ public class PresenceQueryService : IPresenceQueryService
     }
 
     public async Task<IReadOnlyList<UserPresenceStatusDto>> GetBatchPresenceAsync(
+        Guid requesterUserId,
         IEnumerable<Guid> userIds,
         CancellationToken ct = default)
     {
@@ -137,14 +94,28 @@ public class PresenceQueryService : IPresenceQueryService
         if (users.Count == 0)
             return Array.Empty<UserPresenceStatusDto>();
 
-        var onlineSet = (await _presenceService.GetOnlineUsersAsync(users.Select(u => u.Id))).ToHashSet();
+        var acceptedFriendIds = (await FriendshipLookupHelper.GetAcceptedFriendIdsAsync(_context, requesterUserId, ct))
+            .ToHashSet();
+
+        var allowedIds = users
+            .Where(u => u.Id == requesterUserId || acceptedFriendIds.Contains(u.Id))
+            .Select(u => u.Id)
+            .ToList();
+
+        var onlineSet = allowedIds.Count > 0
+            ? (await _presenceService.GetOnlineUsersAsync(allowedIds)).ToHashSet()
+            : new HashSet<Guid>();
 
         return users
-            .Select(u => new UserPresenceStatusDto
+            .Select(u =>
             {
-                UserId = u.Id,
-                IsOnline = onlineSet.Contains(u.Id),
-                LastSeenAt = u.LastSeenAt
+                var canSeePresence = u.Id == requesterUserId || acceptedFriendIds.Contains(u.Id);
+                return new UserPresenceStatusDto
+                {
+                    UserId = u.Id,
+                    IsOnline = canSeePresence && onlineSet.Contains(u.Id),
+                    LastSeenAt = canSeePresence ? u.LastSeenAt : null
+                };
             })
             .ToList();
     }

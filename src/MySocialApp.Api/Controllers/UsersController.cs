@@ -14,18 +14,46 @@ public class UsersController : ControllerBase
 {
     private readonly IUserService _userService;
     private readonly IPostService _postService;
+    private readonly IAutoReplyService _autoReplyService;
 
-    public UsersController(IUserService userService, IPostService postService)
+    public UsersController(
+        IUserService userService,
+        IPostService postService,
+        IAutoReplyService autoReplyService)
     {
         _userService = userService;
         _postService = postService;
+        _autoReplyService = autoReplyService;
     }
 
     [HttpGet("{id}")]
     public async Task<ActionResult<ApiResponse<UserDto>>> GetById(Guid id)
     {
-        var result = await _userService.GetByIdAsync(id);
+        Guid? currentUserId = User.Identity?.IsAuthenticated == true
+            ? Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!)
+            : null;
+
+        var result = await _userService.GetByIdAsync(id, currentUserId);
         return Ok(ApiResponse<UserDto>.SuccessResponse(result));
+    }
+
+    [Authorize]
+    [HttpGet("me/auto-reply")]
+    public async Task<ActionResult<ApiResponse<AutoReplySettingsDto>>> GetAutoReplySettings()
+    {
+        var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var result = await _autoReplyService.GetSettingsAsync(userId, HttpContext.RequestAborted);
+        return Ok(ApiResponse<AutoReplySettingsDto>.SuccessResponse(result));
+    }
+
+    [Authorize]
+    [HttpPut("me/auto-reply")]
+    public async Task<ActionResult<ApiResponse<AutoReplySettingsDto>>> UpdateAutoReplySettings(
+        [FromBody] UpdateAutoReplySettingsRequest request)
+    {
+        var userId = Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var result = await _autoReplyService.UpdateSettingsAsync(userId, request, HttpContext.RequestAborted);
+        return Ok(ApiResponse<AutoReplySettingsDto>.SuccessResponse(result, "Auto-reply settings updated."));
     }
 
     [HttpGet("{id}/profile")]

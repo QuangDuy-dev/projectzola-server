@@ -7,9 +7,19 @@ public class MediaStorageOptions
     public string Provider { get; set; } = "Local";
     public string RootPath { get; set; } = "../storage";
     public string BaseUrl { get; set; } = "/media";
+
+    // S3-compatible / Cloudflare R2 settings (used when Provider is "R2" or "S3")
+    public string? Endpoint { get; set; }
+    public string? BucketName { get; set; }
+    public string? AccessKey { get; set; }
+    public string? SecretKey { get; set; }
+    public string? PublicBaseUrl { get; set; }
+    public string Region { get; set; } = "auto";
+
     public int MaxImageSizeMB { get; set; } = 10;
     public int MaxVideoSizeMB { get; set; } = 200;
     public int MaxAudioSizeMB { get; set; } = 15;
+    public int MaxFileSizeMB { get; set; } = 50;
 
     public bool RequireFFmpeg { get; set; } = false;
     public string? FFmpegPath { get; set; }

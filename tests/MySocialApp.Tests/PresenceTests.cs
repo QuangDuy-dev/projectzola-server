@@ -79,128 +79,119 @@ public class PresenceTests : IClassFixture<WebApplicationFactory<Program>>
     // =========================================================================
 
     [Fact]
-    public async Task GetOnlineFriends_ReturnsMutualFollowAndDirectContacts_ExcludesOneWayAndInactive_SortsOnlineFirst()
+    public async Task GetOnlineFriends_ReturnsOnlyAcceptedFriends_ExcludesMutualFollowDirectContactPendingAndInactive_SortsOnlineFirst()
     {
-        using var context = TestDbContextFactory.Create(nameof(GetOnlineFriends_ReturnsMutualFollowAndDirectContacts_ExcludesOneWayAndInactive_SortsOnlineFirst));
+        using var context = TestDbContextFactory.Create(nameof(GetOnlineFriends_ReturnsOnlyAcceptedFriends_ExcludesMutualFollowDirectContactPendingAndInactive_SortsOnlineFirst));
 
         var now = DateTime.UtcNow;
         var me = MakeUser("Me");
-        var mutualOnline = MakeUser("Zebra Mutual Online", lastSeenAt: now.AddMinutes(-30));
-        var mutualOfflineRecent = MakeUser("Alpha Mutual Offline", lastSeenAt: now.AddMinutes(-5));
-        var directOnline = MakeUser("Beta Direct Online", lastSeenAt: now.AddHours(-1));
-        var directOfflineOld = MakeUser("Gamma Direct Offline", lastSeenAt: now.AddHours(-3));
-        var mutualAndDirect = MakeUser("Delta Both", lastSeenAt: now.AddMinutes(-15));
+        var friendOnline = MakeUser("Zebra Friend Online", lastSeenAt: now.AddMinutes(-30));
+        var friendOfflineRecent = MakeUser("Alpha Friend Offline", lastSeenAt: now.AddMinutes(-5));
+        var friendOfflineOld = MakeUser("Gamma Friend Offline", lastSeenAt: now.AddHours(-3));
+        var mutualOnly = MakeUser("Mutual Only", lastSeenAt: now.AddMinutes(-1));
+        var directOnly = MakeUser("Direct Only", lastSeenAt: now.AddMinutes(-1));
+        var pendingFriend = MakeUser("Pending Friend");
         var oneWayFollowing = MakeUser("OneWay Outgoing");
-        var oneWayFollower = MakeUser("OneWay Incoming");
-        var groupOnlyMember = MakeUser("Group Only");
-        var inactiveMutual = MakeUser("Inactive Mutual", isActive: false);
-        var inactiveDirect = MakeUser("Inactive Direct", isActive: false);
+        var inactiveFriend = MakeUser("Inactive Friend", isActive: false);
 
         context.Users.AddRange(
-            me, mutualOnline, mutualOfflineRecent, directOnline, directOfflineOld,
-            mutualAndDirect, oneWayFollowing, oneWayFollower, groupOnlyMember,
-            inactiveMutual, inactiveDirect);
+            me, friendOnline, friendOfflineRecent, friendOfflineOld,
+            mutualOnly, directOnly, pendingFriend, oneWayFollowing, inactiveFriend);
 
-        // Mutual follows: me <-> mutualOnline, me <-> mutualOfflineRecent, me <-> mutualAndDirect, me <-> inactiveMutual
-        context.Follows.AddRange(
-            new Follow { FollowerId = me.Id, FollowingId = mutualOnline.Id },
-            new Follow { FollowerId = mutualOnline.Id, FollowingId = me.Id },
-            new Follow { FollowerId = me.Id, FollowingId = mutualOfflineRecent.Id },
-            new Follow { FollowerId = mutualOfflineRecent.Id, FollowingId = me.Id },
-            new Follow { FollowerId = me.Id, FollowingId = mutualAndDirect.Id },
-            new Follow { FollowerId = mutualAndDirect.Id, FollowingId = me.Id },
-            new Follow { FollowerId = me.Id, FollowingId = inactiveMutual.Id },
-            new Follow { FollowerId = inactiveMutual.Id, FollowingId = me.Id },
-            // 1-way follows (must be excluded)
-            new Follow { FollowerId = me.Id, FollowingId = oneWayFollowing.Id },
-            new Follow { FollowerId = oneWayFollower.Id, FollowingId = me.Id }
+        // Accepted friendships (both directions)
+        context.Friendships.AddRange(
+            new Friendship { RequesterId = me.Id, AddresseeId = friendOnline.Id, Status = FriendshipStatus.Accepted, AcceptedAt = now },
+            new Friendship { RequesterId = friendOfflineRecent.Id, AddresseeId = me.Id, Status = FriendshipStatus.Accepted, AcceptedAt = now },
+            new Friendship { RequesterId = me.Id, AddresseeId = friendOfflineOld.Id, Status = FriendshipStatus.Accepted, AcceptedAt = now },
+            new Friendship { RequesterId = me.Id, AddresseeId = inactiveFriend.Id, Status = FriendshipStatus.Accepted, AcceptedAt = now },
+            // Pending friendship must be excluded
+            new Friendship { RequesterId = me.Id, AddresseeId = pendingFriend.Id, Status = FriendshipStatus.Pending }
         );
 
-        // Direct conversations: me <-> directOnline, me <-> directOfflineOld, me <-> mutualAndDirect, me <-> inactiveDirect
-        void AddConv(ConversationType type, params Guid[] userIds)
-        {
-            var c = new Conversation { Id = Guid.NewGuid(), Type = type };
-            foreach (var uid in userIds)
-                c.Members.Add(new ConversationMember { ConversationId = c.Id, UserId = uid });
-            context.Conversations.Add(c);
-        }
+        // Mutual follows & 1-way follows (must be excluded without Accepted Friendship)
+        context.Follows.AddRange(
+            new Follow { FollowerId = me.Id, FollowingId = mutualOnly.Id },
+            new Follow { FollowerId = mutualOnly.Id, FollowingId = me.Id },
+            new Follow { FollowerId = me.Id, FollowingId = oneWayFollowing.Id }
+        );
 
-        AddConv(ConversationType.Direct, me.Id, directOnline.Id);
-        AddConv(ConversationType.Direct, me.Id, directOfflineOld.Id);
-        AddConv(ConversationType.Direct, me.Id, mutualAndDirect.Id);
-        AddConv(ConversationType.Direct, me.Id, inactiveDirect.Id);
-        // Group-only conversation must NOT make groupOnlyMember a DirectContact
-        AddConv(ConversationType.Group, me.Id, groupOnlyMember.Id);
+        // Direct conversation without Friendship (must be excluded)
+        var directConv = new Conversation { Id = Guid.NewGuid(), Type = ConversationType.Direct };
+        directConv.Members.Add(new ConversationMember { ConversationId = directConv.Id, UserId = me.Id });
+        directConv.Members.Add(new ConversationMember { ConversationId = directConv.Id, UserId = directOnly.Id });
+        context.Conversations.Add(directConv);
 
         await context.SaveChangesAsync();
 
         var presenceService = new InMemoryUserPresenceService(NullLogger<InMemoryUserPresenceService>.Instance);
-        await presenceService.UserConnectedAsync(mutualOnline.Id, "conn-1");
-        await presenceService.UserConnectedAsync(directOnline.Id, "conn-2");
-        await presenceService.UserConnectedAsync(oneWayFollowing.Id, "conn-3");
-        await presenceService.UserConnectedAsync(inactiveMutual.Id, "conn-4");
+        await presenceService.UserConnectedAsync(friendOnline.Id, "conn-1");
+        await presenceService.UserConnectedAsync(mutualOnly.Id, "conn-2");
+        await presenceService.UserConnectedAsync(directOnly.Id, "conn-3");
+        await presenceService.UserConnectedAsync(pendingFriend.Id, "conn-4");
+        await presenceService.UserConnectedAsync(inactiveFriend.Id, "conn-5");
 
         var queryService = new PresenceQueryService(context, presenceService);
         var friends = await queryService.GetOnlineFriendsAsync(me.Id);
 
-        // Expect exactly 5 active eligible contacts (no duplicates, no 1-way, no group-only, no inactive)
-        Assert.Equal(5, friends.Count);
+        Assert.Equal(3, friends.Count);
 
-        // Excluded users
+        Assert.DoesNotContain(friends, f => f.UserId == mutualOnly.Id);
+        Assert.DoesNotContain(friends, f => f.UserId == directOnly.Id);
+        Assert.DoesNotContain(friends, f => f.UserId == pendingFriend.Id);
         Assert.DoesNotContain(friends, f => f.UserId == oneWayFollowing.Id);
-        Assert.DoesNotContain(friends, f => f.UserId == oneWayFollower.Id);
-        Assert.DoesNotContain(friends, f => f.UserId == groupOnlyMember.Id);
-        Assert.DoesNotContain(friends, f => f.UserId == inactiveMutual.Id);
-        Assert.DoesNotContain(friends, f => f.UserId == inactiveDirect.Id);
+        Assert.DoesNotContain(friends, f => f.UserId == inactiveFriend.Id);
 
-        // Relationships accurately labelled (MutualFollow takes precedence when both apply)
-        Assert.Equal("MutualFollow", friends.Single(f => f.UserId == mutualOnline.Id).Relationship);
-        Assert.Equal("MutualFollow", friends.Single(f => f.UserId == mutualOfflineRecent.Id).Relationship);
-        Assert.Equal("MutualFollow", friends.Single(f => f.UserId == mutualAndDirect.Id).Relationship);
-        Assert.Equal("DirectContact", friends.Single(f => f.UserId == directOnline.Id).Relationship);
-        Assert.Equal("DirectContact", friends.Single(f => f.UserId == directOfflineOld.Id).Relationship);
+        Assert.All(friends, f => Assert.Equal("Friend", f.Relationship));
 
-        // Sorted: online first, then LastSeenAt DESC
         Assert.True(friends[0].IsOnline);
-        Assert.True(friends[1].IsOnline);
-        Assert.Equal(mutualOnline.Id, friends[0].UserId); // online + more recent LastSeenAt (-30m vs -1h)
-        Assert.Equal(directOnline.Id, friends[1].UserId);
+        Assert.Equal(friendOnline.Id, friends[0].UserId);
 
+        Assert.False(friends[1].IsOnline);
         Assert.False(friends[2].IsOnline);
-        Assert.False(friends[3].IsOnline);
-        Assert.False(friends[4].IsOnline);
-        Assert.Equal(mutualOfflineRecent.Id, friends[2].UserId); // -5m
-        Assert.Equal(mutualAndDirect.Id, friends[3].UserId);     // -15m
-        Assert.Equal(directOfflineOld.Id, friends[4].UserId);    // -3h
+        Assert.Equal(friendOfflineRecent.Id, friends[1].UserId);
+        Assert.Equal(friendOfflineOld.Id, friends[2].UserId);
     }
 
     [Fact]
-    public async Task GetBatchPresence_DeduplicatesAndExcludesInactiveUsers()
+    public async Task GetBatchPresence_DeduplicatesExcludesInactiveAndHidesNonFriends()
     {
-        using var context = TestDbContextFactory.Create(nameof(GetBatchPresence_DeduplicatesAndExcludesInactiveUsers));
+        using var context = TestDbContextFactory.Create(nameof(GetBatchPresence_DeduplicatesExcludesInactiveAndHidesNonFriends));
         var lastSeen = DateTime.UtcNow.AddMinutes(-10);
-        var uOnline = MakeUser("OnlineU");
-        var uOffline = MakeUser("OfflineU", lastSeenAt: lastSeen);
-        var uInactive = MakeUser("InactiveU", isActive: false);
-        context.Users.AddRange(uOnline, uOffline, uInactive);
+        var me = MakeUser("MeBatch");
+        var uOnlineFriend = MakeUser("OnlineFriend");
+        var uOfflineFriend = MakeUser("OfflineFriend", lastSeenAt: lastSeen);
+        var uOnlineStranger = MakeUser("OnlineStranger", lastSeenAt: lastSeen);
+        var uInactiveFriend = MakeUser("InactiveFriend", isActive: false);
+        context.Users.AddRange(me, uOnlineFriend, uOfflineFriend, uOnlineStranger, uInactiveFriend);
+
+        context.Friendships.AddRange(
+            new Friendship { RequesterId = me.Id, AddresseeId = uOnlineFriend.Id, Status = FriendshipStatus.Accepted, AcceptedAt = DateTime.UtcNow },
+            new Friendship { RequesterId = uOfflineFriend.Id, AddresseeId = me.Id, Status = FriendshipStatus.Accepted, AcceptedAt = DateTime.UtcNow },
+            new Friendship { RequesterId = me.Id, AddresseeId = uInactiveFriend.Id, Status = FriendshipStatus.Accepted, AcceptedAt = DateTime.UtcNow }
+        );
         await context.SaveChangesAsync();
 
         var presenceService = new InMemoryUserPresenceService(NullLogger<InMemoryUserPresenceService>.Instance);
-        await presenceService.UserConnectedAsync(uOnline.Id, "conn-a");
+        await presenceService.UserConnectedAsync(uOnlineFriend.Id, "conn-a");
+        await presenceService.UserConnectedAsync(uOnlineStranger.Id, "conn-b");
 
         var queryService = new PresenceQueryService(context, presenceService);
-        var statuses = await queryService.GetBatchPresenceAsync(new[]
+        var statuses = await queryService.GetBatchPresenceAsync(me.Id, new[]
         {
-            uOnline.Id, uOnline.Id, Guid.Empty, uOffline.Id, uInactive.Id, Guid.NewGuid()
+            uOnlineFriend.Id, uOnlineFriend.Id, Guid.Empty, uOfflineFriend.Id, uOnlineStranger.Id, uInactiveFriend.Id, Guid.NewGuid()
         });
 
-        Assert.Equal(2, statuses.Count);
-        var onlineDto = Assert.Single(statuses, s => s.UserId == uOnline.Id);
+        Assert.Equal(3, statuses.Count);
+        var onlineDto = Assert.Single(statuses, s => s.UserId == uOnlineFriend.Id);
         Assert.True(onlineDto.IsOnline);
 
-        var offlineDto = Assert.Single(statuses, s => s.UserId == uOffline.Id);
+        var offlineDto = Assert.Single(statuses, s => s.UserId == uOfflineFriend.Id);
         Assert.False(offlineDto.IsOnline);
         Assert.Equal(lastSeen, offlineDto.LastSeenAt);
+
+        var strangerDto = Assert.Single(statuses, s => s.UserId == uOnlineStranger.Id);
+        Assert.False(strangerDto.IsOnline);
+        Assert.Null(strangerDto.LastSeenAt);
     }
 
     [Fact]
@@ -246,10 +237,21 @@ public class PresenceTests : IClassFixture<WebApplicationFactory<Program>>
         using var directClient = direct.Client;
         using var oneWayClient = oneWay.Client;
 
-        // Seed relationships directly in DB (mutual follow, 1-way follow, direct conversation)
+        // Seed relationships directly in DB:
+        // - Accepted friend: me <-> friendUser
+        // - Mutual follow only: me <-> mutual (NOT friend!)
+        // - Direct conversation only: me <-> direct (NOT friend!)
+        // - 1-way follow: me -> oneWay (NOT friend!)
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MySocialAppDbContext>();
+            db.Friendships.Add(new Friendship
+            {
+                RequesterId = me.UserId,
+                AddresseeId = mutual.UserId,
+                Status = FriendshipStatus.Accepted,
+                AcceptedAt = DateTime.UtcNow
+            });
             db.Follows.AddRange(
                 new Follow { FollowerId = me.UserId, FollowingId = mutual.UserId },
                 new Follow { FollowerId = mutual.UserId, FollowingId = me.UserId },
@@ -262,7 +264,7 @@ public class PresenceTests : IClassFixture<WebApplicationFactory<Program>>
             await db.SaveChangesAsync();
         }
 
-        // Connect 'mutual' to ChatHub so it becomes ONLINE
+        // Connect 'mutual' (Accepted friend) and 'direct' (non-friend) to ChatHub so both are ONLINE
         var mutualHub = new HubConnectionBuilder()
             .WithUrl(new Uri(_factory.Server.BaseAddress, $"/hubs/chat?access_token={mutual.Token}"), options =>
             {
@@ -270,29 +272,33 @@ public class PresenceTests : IClassFixture<WebApplicationFactory<Program>>
                 options.Transports = HttpTransportType.LongPolling;
             })
             .Build();
+        var directHub = new HubConnectionBuilder()
+            .WithUrl(new Uri(_factory.Server.BaseAddress, $"/hubs/chat?access_token={direct.Token}"), options =>
+            {
+                options.HttpMessageHandlerFactory = _ => _factory.Server.CreateHandler();
+                options.Transports = HttpTransportType.LongPolling;
+            })
+            .Build();
 
         await mutualHub.StartAsync();
+        await directHub.StartAsync();
 
         try
         {
-            // 1. GET /api/presence/online-friends
+            // 1. GET /api/presence/online-friends -> ONLY Accepted friend (mutual) returned
             var friendsRes = await meClient.GetAsync("/api/presence/online-friends");
             Assert.Equal(HttpStatusCode.OK, friendsRes.StatusCode);
             var friends = (await friendsRes.Content.ReadFromJsonAsync<ApiResponse<List<OnlineFriendDto>>>())!.Data!;
 
-            Assert.Equal(2, friends.Count);
+            Assert.Single(friends);
             Assert.DoesNotContain(friends, f => f.UserId == oneWay.UserId);
+            Assert.DoesNotContain(friends, f => f.UserId == direct.UserId);
 
-            // Online mutual friend sorted first
             Assert.Equal(mutual.UserId, friends[0].UserId);
             Assert.True(friends[0].IsOnline);
-            Assert.Equal("MutualFollow", friends[0].Relationship);
+            Assert.Equal("Friend", friends[0].Relationship);
 
-            Assert.Equal(direct.UserId, friends[1].UserId);
-            Assert.False(friends[1].IsOnline);
-            Assert.Equal("DirectContact", friends[1].Relationship);
-
-            // 2. POST /api/presence/batch
+            // 2. POST /api/presence/batch -> friend is online, non-friend (direct) forced offline + null LastSeenAt
             var batchRes = await meClient.PostAsJsonAsync("/api/presence/batch", new BatchPresenceRequest
             {
                 UserIds = new List<Guid> { mutual.UserId, direct.UserId }
@@ -301,10 +307,14 @@ public class PresenceTests : IClassFixture<WebApplicationFactory<Program>>
             var batch = (await batchRes.Content.ReadFromJsonAsync<ApiResponse<List<UserPresenceStatusDto>>>())!.Data!;
             Assert.Equal(2, batch.Count);
             Assert.True(batch.Single(x => x.UserId == mutual.UserId).IsOnline);
-            Assert.False(batch.Single(x => x.UserId == direct.UserId).IsOnline);
+            var directBatch = batch.Single(x => x.UserId == direct.UserId);
+            Assert.False(directBatch.IsOnline);
+            Assert.Null(directBatch.LastSeenAt);
         }
         finally
         {
+            await directHub.StopAsync();
+            await directHub.DisposeAsync();
             await mutualHub.StopAsync();
             await mutualHub.DisposeAsync();
         }

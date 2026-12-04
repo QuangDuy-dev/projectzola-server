@@ -12,6 +12,9 @@ public class UserDto
     public bool IsActive { get; set; }
     public int FollowerCount { get; set; }
     public int FollowingCount { get; set; }
+    public int FriendCount { get; set; }
     public int PostCount { get; set; }
+    public string FriendshipStatus { get; set; } = "None";
+    public Guid? FriendRequestId { get; set; }
     public DateTime CreatedAt { get; set; }
 }
