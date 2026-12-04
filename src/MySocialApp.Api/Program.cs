@@ -75,12 +75,31 @@ using (var scope = app.Services.CreateScope())
     var context = scope.ServiceProvider.GetRequiredService<MySocialAppDbContext>();
     if (context.Database.IsNpgsql())
     {
-        context.Database.EnsureCreated();
+        // One-time safe baseline for Neon databases created earlier via EnsureCreated()
+        // so switching to EF Core Migrations preserves all existing tables and data.
+        context.Database.ExecuteSqlRaw("""
+            DO $$
+            BEGIN
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = 'public' AND table_name = 'Users'
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = 'public' AND table_name = '__EFMigrationsHistory'
+                ) THEN
+                    CREATE TABLE "__EFMigrationsHistory" (
+                        "MigrationId" character varying(150) NOT NULL,
+                        "ProductVersion" character varying(32) NOT NULL,
+                        CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
+                    );
+                    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+                    VALUES ('20261204203432_InitialPostgres', '10.0.0');
+                END IF;
+            END $$;
+            """);
     }
-    else
-    {
-        context.Database.Migrate();
-    }
+
+    context.Database.Migrate();
     SeedData.Initialize(context);
 }
 

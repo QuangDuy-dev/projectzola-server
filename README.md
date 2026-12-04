@@ -1,23 +1,38 @@
-# MySocialApp — Backend API
+# MySocialApp (Zola) — Backend API
 
-Backend nền tảng cho ứng dụng mạng xã hội lai **TikTok + Zalo + Shopee + Chatbot**, xây dựng trên **ASP.NET Core (.NET 10)** theo kiến trúc Clean Architecture 4 lớp, phục vụ đa nền tảng (Mobile App, Web App, Desktop App).
-
----
-
-## 1. Yêu cầu hệ thống (Prerequisites)
-
-- **.NET SDK**: [.NET 10.0 SDK](https://dotnet.microsoft.com/download)
-- **Database**: Chọn 1 trong các cách sau:
-  - **SQL Server LocalDB** (có sẵn khi cài Visual Studio trên Windows — khuyên dùng cho dev)
-  - **SQL Server Express / Developer**
-  - **Docker SQL Server** (khuyên dùng cho macOS / Linux hoặc muốn chạy nhanh qua container)
-- **Tùy chọn (Optional)**:
-  - **FFmpeg & ffprobe**: Dùng để nén video, trích xuất thumbnail bài viết/chat và kiểm tra thời lượng video/voice. *Mặc định `RequireFFmpeg = false`, nên nếu chưa cài FFmpeg thì backend vẫn chạy bình thường (chỉ bỏ qua bước nén video/tạo thumbnail).*
-  - **Ollama**: Dùng cho tính năng Chatbot AI (`http://localhost:11434`, model `qwen3.5:4b`). Không cần cài nếu bạn không test Chatbot.
+Backend nền tảng mạng xã hội + thương mại điện tử lai **TikTok + Zalo + Shopee + Chatbot AI**, xây dựng trên **ASP.NET Core (.NET 10)** theo kiến trúc Clean Architecture 4 lớp, phục vụ Web App, Mobile App và Desktop App.
 
 ---
 
-## 2. Cài đặt & Chạy nhanh (Quick Start)
+## 1. Kiến trúc Cloud hiện tại (Production)
+
+Hệ thống đã được triển khai hoàn chỉnh lên Cloud (hoạt động 24/7 độc lập):
+
+| Thành phần | Nền tảng | Địa chỉ / Ghi chú |
+| :--- | :--- | :--- |
+| **Backend API (.NET 10 + SignalR + FFmpeg)** | **Railway** (Docker) | `https://projectzola-server-production.up.railway.app` (`/health` để kiểm tra) |
+| **Database (PostgreSQL)** | **Neon** (`ap-southeast-1`) | Tự động cập nhật schema qua **EF Core Migrations** khi deploy |
+| **Media & File (Ảnh / Video / Audio / File)** | **Cloudflare R2** | Object Storage chuẩn S3 (`S3MediaStorageService`), 0đ băng thông tải ra |
+| **Web Frontend (React + Vite)** | **Cloudflare Workers** | `https://projectzola-frontend.qduy173.workers.dev` |
+| **Gửi Email OTP** | **Google Apps Script** / **Brevo** / **SMTP** | Gửi qua HTTPS Webhook (không bị Railway chặn port SMTP) |
+
+---
+
+## 2. Yêu cầu hệ thống (Dành cho đồng đội mới)
+
+- **.NET 10.0 SDK**: [Tải tại đây](https://dotnet.microsoft.com/download)
+- **EF Core CLI** (để tạo Migration khi thêm bảng/cột mới):
+  ```bash
+  dotnet tool install --global dotnet-ef
+  ```
+- **Tài khoản Neon** (được mời vào Project Neon chung, hoặc xin trưởng nhóm tạo 1 nhánh DB riêng cho bạn).
+- **Tùy chọn (Optional):**
+  - **FFmpeg**: Dùng khi test nén video/tạo thumbnail ở máy local (`winget install Gyan.FFmpeg` trên Windows, `brew install ffmpeg` trên macOS). Mặc định `RequireFFmpeg = false` nên không cài vẫn chạy bình thường.
+  - **Ollama**: Chỉ cần nếu bạn test tính năng Chatbot AI local (`http://localhost:11434`, model `qwen3.5:4b`).
+
+---
+
+## 3. Cài đặt & Chạy nhanh (5 phút)
 
 ### Bước 1: Clone repo
 ```bash
@@ -26,7 +41,7 @@ cd projectzola-server
 ```
 
 ### Bước 2: Tạo file cấu hình local (`appsettings.Development.json`)
-File `appsettings.Development.json` đã được đưa vào `.gitignore` để mỗi người giữ cấu hình máy cá nhân và key bí mật riêng.
+> **Quan trọng:** File `appsettings.Development.json` nằm trong `.gitignore`. **Tuyệt đối không commit mật khẩu DB, R2 Key hay JWT Key lên GitHub!**
 
 Copy từ file mẫu:
 ```powershell
@@ -38,73 +53,83 @@ Copy-Item src/MySocialApp.Api/appsettings.Example.json src/MySocialApp.Api/appse
 cp src/MySocialApp.Api/appsettings.Example.json src/MySocialApp.Api/appsettings.Development.json
 ```
 
-Mở `src/MySocialApp.Api/appsettings.Development.json` và chỉnh lại `ConnectionStrings.DefaultConnection` cho khớp SQL Server trên máy bạn (xem Mục 3 bên dưới).
+### Bước 3: Gắn chuỗi kết nối nhánh DB Neon của bạn (xem Mục 4)
+Mở `src/MySocialApp.Api/appsettings.Development.json` và dán chuỗi kết nối nhánh Neon dev của bạn vào:
+```json
+{
+  "Database": {
+    "Provider": "PostgreSQL"
+  },
+  "ConnectionStrings": {
+    "DefaultConnection": "postgresql://USER:PASSWORD@ep-your-dev-branch-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+  },
+  "MediaStorage": {
+    "Provider": "Local",
+    "RootPath": "../storage",
+    "BaseUrl": "/media"
+  }
+}
+```
+*(Khi dev local, để `MediaStorage.Provider = "Local"` để ảnh/video test lưu tạm trên máy bạn, không làm rác bucket R2 production).*
 
-### Bước 3: Chạy Backend API
+### Bước 4: Chạy Backend API
 ```bash
 dotnet run --project src/MySocialApp.Api
 ```
-Khi chạy lần đầu, hệ thống sẽ **tự động**:
-1. Áp dụng toàn bộ EF Core Migrations vào Database (`context.Database.Migrate()`).
-2. Seed sẵn dữ liệu & tài khoản mẫu (`SeedData.Initialize()`).
-3. Tự động tạo thư mục `storage/` cùng cấp với thư mục repo (xem Mục 4).
-
-Truy cập **Swagger UI** tại:
-- `http://localhost:5114/` (hoặc `http://localhost:5114/swagger`)
+Khi khởi động, hệ thống tự động:
+1. Chạy toàn bộ **EF Core Migrations** (`context.Database.Migrate()`) vào nhánh Neon của bạn.
+2. Seed dữ liệu & 4 tài khoản mẫu (`SeedData.Initialize()`).
+3. Mở **Swagger UI** tại `http://localhost:5114/` và endpoint kiểm tra tại `http://localhost:5114/health`.
 
 ---
 
-## 3. Hướng dẫn đầy đủ về Database (SQL Server)
+## 4. Hướng dẫn dùng Neon Database Branches (Bắt buộc đọc khi làm nhóm)
 
-### Cách A: Dùng SQL Server LocalDB (Windows — Khuyên dùng)
-Kiểm tra và khởi động LocalDB:
-```powershell
-sqllocaldb info
-sqllocaldb start MSSQLLocalDB
-```
-Chuỗi kết nối trong `appsettings.Development.json`:
-```json
-"ConnectionStrings": {
-  "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=MySocialAppDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
-}
-```
+**Neon Branches** hoạt động giống như **`git branch` cho Database**: mỗi thành viên hoặc mỗi tính năng dùng **1 nhánh DB riêng biệt**, copy tức thì từ `main` mà không đụng vào dữ liệu người dùng thật.
 
-### Cách B: Dùng SQL Server Express (Windows)
-```json
-"ConnectionStrings": {
-  "DefaultConnection": "Server=.\\SQLEXPRESS;Database=MySocialAppDb;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
-}
-```
+### Quy trình 5 bước phát triển một tính năng mới
 
-### Cách C: Dùng Docker SQL Server (Windows / macOS / Linux)
-```bash
-docker run -e "ACCEPT_EULA=Y" -e "MSSQL_SA_PASSWORD=YourStrong@Passw0rd" -p 1433:1433 --name mysocialapp-sql -d mcr.microsoft.com/mssql/server:2022-latest
-```
-Chuỗi kết nối:
-```json
-"ConnectionStrings": {
-  "DefaultConnection": "Server=localhost,1433;Database=MySocialAppDb;User Id=sa;Password=YourStrong@Passw0rd;TrustServerCertificate=True;MultipleActiveResultSets=true"
-}
-```
+#### Bước 1: Tạo nhánh DB riêng trên Neon Console
+1. Đăng nhập [console.neon.tech](https://console.neon.tech) -> chọn Project của nhóm -> mục **Branches** (cột trái).
+2. Bấm **Create branch**:
+   - **Branch name:** Đặt theo tên bạn hoặc tính năng (ví dụ: `dev-nam` hoặc `feat-livestream`).
+   - **Parent branch:** `main`.
+   - **Include data:** Chọn **Current data** (copy đủ bảng + dữ liệu thật để test sát thực tế) hoặc **Schema only** (chỉ copy cấu trúc bảng).
+3. Bấm **Create new branch**.
 
-### Quản lý EF Core Migrations
-Cài EF CLI (nếu chưa có):
-```bash
-dotnet tool install --global dotnet-ef
-```
-Chạy migration thủ công (tùy chọn, vì `Program.cs` đã tự chạy lúc khởi động):
-```bash
-dotnet ef database update --project src/MySocialApp.Infrastructure --startup-project src/MySocialApp.Api
-```
-Khi bạn sửa Entity/DbContext và cần tạo Migration mới:
-```bash
-dotnet ef migrations add <TenMigration> --project src/MySocialApp.Infrastructure --startup-project src/MySocialApp.Api
-```
-> **Lưu ý khi làm việc nhóm:** Luôn `git pull` trước khi tạo Migration mới để tránh trùng hoặc lệch thứ tự snapshot (`MySocialAppDbContextModelSnapshot.cs`).
+#### Bước 2: Lấy chuỗi kết nối của nhánh đó
+- Mở nhánh vừa tạo -> bấm **Connect** -> copy chuỗi `postgresql://...` -> dán vào `ConnectionStrings.DefaultConnection` trong `src/MySocialApp.Api/appsettings.Development.json`.
 
-### Tài khoản Seed Data mặc định
+#### Bước 3: Code & tạo EF Core Migration (nếu có sửa/thêm bảng hoặc cột)
+1. Luôn kéo code mới nhất trước khi tạo migration:
+   ```bash
+   git checkout main
+   git pull origin main
+   git checkout -b feat/ten-tinh-nang
+   ```
+2. Sau khi sửa Entity / DbContext, chạy lệnh tạo Migration chuẩn PostgreSQL:
+   ```bash
+   dotnet ef migrations add <TenMigration> --project src/MySocialApp.Infrastructure --startup-project src/MySocialApp.Api
+   ```
+   *(Dự án đã có sẵn `PostgresDesignTimeDbContextFactory`, nên lệnh trên **luôn sinh migration chuẩn PostgreSQL** kể cả khi máy không cài SQL Server).*
+3. Chạy `dotnet run --project src/MySocialApp.Api` -> EF Core sẽ **tự động áp dụng migration mới** vào nhánh Neon `dev-...` của bạn để bạn test thoải mái!
+
+#### Bước 4: Đưa lên Production (Tự động 100%)
+1. Commit code (bao gồm cả file migration mới trong `src/MySocialApp.Infrastructure/Migrations/`) và push nhánh Git lên GitHub -> tạo **Pull Request** vào `main`.
+2. Khi PR được merge vào `main`:
+   - **Railway** tự động build Docker image mới và deploy.
+   - Khi container khởi động, `context.Database.Migrate()` sẽ **tự động chạy migration mới lên nhánh Neon `main`** (thêm bảng/cột mới mà **giữ nguyên 100% dữ liệu hiện có**).
+
+#### Bước 5: Dọn dẹp nhánh Neon sau khi merge
+- **Tuyệt đối không** copy/merge dữ liệu test từ nhánh dev vào `main`.
+- Sau khi merge PR xong, vào Neon Console -> chọn nhánh `dev-...` của bạn -> bấm **Delete** (hoặc bấm **Reset from parent** để làm mới lại nhánh cho tính năng tiếp theo).
+
+---
+
+## 5. Tài khoản Seed Data mặc định
+
 | Role | Username | Password | Email |
-|---|---|---|---|
+| :--- | :--- | :--- | :--- |
 | **Admin** | `admin` | `Admin@123` | `admin@mysocialapp.com` |
 | **User** | `user1` | `User@123` | `user1@mysocialapp.com` |
 | **ShopOwner** | `shopowner1` | `Shop@123` | `shop@mysocialapp.com` |
@@ -112,83 +137,54 @@ dotnet ef migrations add <TenMigration> --project src/MySocialApp.Infrastructure
 
 ---
 
-## 4. Cơ chế lưu Media (`storage/`) & Xử lý Ảnh/Video
+## 6. Biến môi trường Production (Railway Variables)
 
-### Đường dẫn `storage` tự động (Không cần sửa tay)
-- Cấu hình mặc định là `"RootPath": "../storage"` trong `MediaStorageOptions`.
-- Hàm `MediaStorageOptions.ResolveRootPath(...)` sẽ tự động tìm thư mục gốc repo (chứa `MySocialApp.slnx`) và tạo thư mục `storage/` **nằm cùng cấp với thư mục repo** (ví dụ bạn clone repo vào `C:\Projects\projectzola-server` thì ảnh/video sẽ tự lưu vào `C:\Projects\storage`).
-- Nếu deploy bản publish độc lập (không có file `.slnx`), hệ thống tự fallback về thư mục `./storage` ngay cạnh file chạy.
-- Nếu muốn lưu ở ổ đĩa khác trên máy cá nhân, bạn có thể ghi đè `MediaStorage.RootPath` trong `appsettings.Development.json`.
+Khi deploy trên Railway (Docker sử dụng [`Dockerfile`](./Dockerfile) và [`railway.json`](./railway.json)), cấu hình các biến môi trường sau (dùng `__` thay cho `:`):
 
-### Database có lưu đường dẫn cứng không?
-**Không.** Database chỉ lưu **URL tương đối** dạng `/media/posts/videos/<file>.mp4`, `/media/avatars/<file>.jpg`, `/media/thumbnails/<file>.jpg`... thông qua `LocalMediaStorageService.GetUrl(storageKey)`.
-Nhờ vậy, bạn bè clone code về máy nào cũng chạy được ngay mà không bị lỗi sai ổ đĩa `D:\` hay `C:\`.
-
-### Cài đặt FFmpeg (Để xử lý Video & Voice đầy đủ)
-- **Ảnh**: Dùng `SixLabors.ImageSharp` (thuần .NET, không cần cài thêm gì).
-- **Video / Voice**: `MediaProcessingService` gọi `ffmpeg` và `ffprobe` từ `PATH` hệ thống.
-  - **Windows**: `winget install Gyan.FFmpeg` (sau đó mở lại terminal).
-  - **macOS**: `brew install ffmpeg`.
-  - Nếu muốn trỏ tới file thực thi cụ thể, cấu hình `MediaStorage:FFmpegPath` và `MediaStorage:FFprobePath` trong `appsettings.Development.json`.
-
----
-
-## 5. Hướng dẫn kết nối với Repo Mobile App (`projectzola-mobile`)
-
-Repo Mobile App (React Native / Expo): [`QuangDuy-dev/projectzola-mobile`](https://github.com/QuangDuy-dev/projectzola-mobile.git)
-
-### Trường hợp 1: Cả 2 chạy local trên cùng máy (Android Emulator)
-1. Chạy Backend ở `http://localhost:5114`.
-2. Trong repo `projectzola-mobile`, tạo file `.env` từ `.env.example`:
-   ```env
-   EXPO_PUBLIC_LOCAL_API_URL=http://10.0.2.2:5114
-   ```
-   *(Android Emulator dùng `10.0.2.2` để trỏ về `localhost` của máy tính).*
-
-### Trường hợp 2: Test trên điện thoại thật cùng mạng Wi-Fi (LAN)
-1. Chạy Backend lắng nghe trên tất cả card mạng (mở port `5114` trong Firewall nếu cần):
-   ```bash
-   dotnet run --project src/MySocialApp.Api --urls "http://0.0.0.0:5114"
-   ```
-2. Kiểm tra IP LAN máy chạy Backend (ví dụ `192.168.1.15`), rồi đặt vào `.env` của `projectzola-mobile`:
-   ```env
-   EXPO_PUBLIC_LOCAL_API_URL=http://192.168.1.15:5114
-   ```
-
-### Trường hợp 3: Bạn làm Mobile App từ xa gọi vào Backend máy của bạn
-Nếu bạn của bạn không muốn cài SQL Server / FFmpeg trên máy họ mà chỉ muốn code Mobile App gọi thẳng vào máy bạn:
-1. Chạy Backend trên máy bạn ở port `5114`.
-2. Mở tunnel bằng **ngrok** hoặc **Cloudflare Tunnel**:
-   ```bash
-   ngrok http 5114
-   ```
-3. Gửi URL HTTPS của tunnel cho bạn của bạn điền vào `.env` của `projectzola-mobile`:
-   ```env
-   EXPO_PUBLIC_API_BASE_URL=https://<your-tunnel-domain>
-   ```
+```env
+ASPNETCORE_ENVIRONMENT=Production
+Database__Provider=PostgreSQL
+ConnectionStrings__DefaultConnection=postgresql://... (nhánh Neon main)
+Jwt__Key=<chuoi-bi-mat-toi-thieu-32-ky-tu>
+Jwt__Issuer=MySocialApp
+Jwt__Audience=MySocialApp
+Cors__AllowedOrigins__0=https://projectzola-frontend.qduy173.workers.dev
+Cors__AllowedOrigins__1=http://localhost:5173
+MediaStorage__Provider=R2
+MediaStorage__Endpoint=https://<CLOUDFLARE_ACCOUNT_ID>.r2.cloudflarestorage.com
+MediaStorage__BucketName=<TEN_BUCKET_R2>
+MediaStorage__AccessKey=<R2_ACCESS_KEY>
+MediaStorage__SecretKey=<R2_SECRET_KEY>
+MediaStorage__PublicBaseUrl=https://pub-xxxx.r2.dev
+MediaStorage__Region=auto
+Smtp__WebhookUrl=https://script.google.com/macros/s/.../exec
+Smtp__WebhookSecret=<WEBHOOK_SECRET>
+Smtp__SenderName=OTP sender
+```
 
 ---
 
-## 6. Kiểm thử (Tests)
+## 7. Kiểm thử (Tests)
 
-Chạy toàn bộ bộ test (xUnit + InMemory/Integration):
+Chạy toàn bộ Unit & Integration Tests:
 ```bash
 dotnet test MySocialApp.slnx
 ```
 
 ---
 
-## 7. Cấu trúc Project
+## 8. Cấu trúc Project
 
 ```text
-sever/
+projectzola-server/
+├── Dockerfile                        # Multi-stage .NET 10 + FFmpeg cho Railway
+├── railway.json                      # Cấu hình build & healthcheck (/health)
 ├── MySocialApp.slnx
-├── .gitignore
-├── README.md
+├── push-github.bat                   # Script push nhanh trên Windows
 ├── src/
 │   ├── MySocialApp.Domain/           # Entities, Enums, Domain Interfaces
 │   ├── MySocialApp.Application/      # DTOs, Service Interfaces, Business Logic, Options
-│   ├── MySocialApp.Infrastructure/   # EF Core DbContext, Migrations, SeedData, Media & AI Services
+│   ├── MySocialApp.Infrastructure/   # EF Core DbContext, PostgreSQL Migrations, R2 & Email Services
 │   └── MySocialApp.Api/              # Controllers, SignalR Hub (/hubs/chat), Middleware, Program.cs
 └── tests/
     └── MySocialApp.Tests/            # Unit & Integration Tests (xUnit)
@@ -196,8 +192,9 @@ sever/
 
 ---
 
-## 8. Quy ước làm việc nhóm (Git Workflow)
+## 9. Quy ước làm việc nhóm (Git Workflow)
 
-1. **Không commit trực tiếp lên `main`:** Tạo nhánh theo tính năng/bugfix, ví dụ `feat/chat-reaction` hoặc `fix/video-upload`.
-2. **Không commit file chứa secrets:** Kiểm tra kỹ `git status` trước khi push, tuyệt đối không đưa `appsettings.Development.json` hay `storage/` lên repo.
-3. **Thay đổi API Contract:** Khi thêm/sửa DTO hoặc Endpoint ảnh hưởng tới Mobile/Web App, ghi rõ vào PR description hoặc thông báo để đồng đội cập nhật client tương ứng.
+1. Luôn tạo nhánh mới từ `main` trước khi code: `git checkout -b feat/<ten-tinh-nang>` hoặc `fix/<ten-loi>`.
+2. Không commit file chứa mật khẩu (`appsettings.Development.json`, `.env`).
+3. Luôn chạy `dotnet build` và `dotnet test` xanh trước khi tạo Pull Request.
+4. Nếu có thêm EF Core Migration, **luôn `git pull origin main` trước khi chạy `dotnet ef migrations add`** để tránh xung đột `MySocialAppDbContextModelSnapshot.cs`.
