@@ -12,9 +12,23 @@ public class SmtpOptions
     public string Username { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
 
+    // Optional HTTP API / Webhook fallbacks for cloud hosts (like Railway Free) that block outbound SMTP ports 25/465/587
+    public string BrevoApiKey { get; set; } = string.Empty;
+    public string WebhookUrl { get; set; } = string.Empty;
+    public string WebhookSecret { get; set; } = string.Empty;
+
+    public bool UseWebhook =>
+        !string.IsNullOrWhiteSpace(WebhookUrl);
+
+    public bool UseBrevoApi =>
+        !string.IsNullOrWhiteSpace(BrevoApiKey) &&
+        !string.IsNullOrWhiteSpace(SenderEmail);
+
     public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(Host) &&
-        !string.IsNullOrWhiteSpace(SenderEmail) &&
-        !string.IsNullOrWhiteSpace(Username) &&
-        !string.IsNullOrWhiteSpace(Password);
+        UseWebhook ||
+        UseBrevoApi ||
+        (!string.IsNullOrWhiteSpace(Host) &&
+         !string.IsNullOrWhiteSpace(SenderEmail) &&
+         !string.IsNullOrWhiteSpace(Username) &&
+         !string.IsNullOrWhiteSpace(Password));
 }
