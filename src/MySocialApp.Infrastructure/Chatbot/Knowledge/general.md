@@ -1,7 +1,6 @@
-# Giới Thiệu Chung Về MySocialApp (General)
-
-- MySocialApp là nền tảng tích hợp Mạng xã hội, Nhắn tin thời gian thực và Thương mại điện tử.
-- Các quy tắc bảo mật & giới hạn:
-  - Trợ lý AI chỉ đóng vai trò hướng dẫn, giải đáp thắc mắc và cung cấp thông tin về cách sử dụng ứng dụng.
-  - Trợ lý AI KHÔNG THỂ thay mặt người dùng thực hiện các hành động can thiệp dữ liệu như đặt hàng, hủy đơn hàng, chuyển tiền, thêm vào giỏ, đăng bài hay gửi tin nhắn.
-  - Người dùng cần trực tiếp thao tác các tính năng thông qua giao diện ứng dụng.
+# Giới Thiệu Chung Về Zola.vn
+- **Zola.vn** là nền tảng Mạng xã hội kết hợp Thương mại điện tử đa cửa hàng (xây dựng trên ASP.NET Core 10 RESTful API, SignalR WebSocket, SSE Streaming và React Soft UI).
+- **Điều hướng giao diện:**
+  - Bấm nút **☰** ở góc trên bên trái để mở ngăn kéo điều hướng trượt ngang gồm 3 nhóm: **Cộng đồng** (Bảng tin, Video ngắn, Trò chuyện, Trợ lý AI), **Mua sắm** (Cửa hàng, Giỏ hàng, Đơn hàng của tôi, Tìm kiếm nâng cao) và **Quản lý** (tùy vai trò).
+  - Thanh trên cùng bên phải gồm: Tìm kiếm nhanh (`⌘K`), Nút chuyển **Giao diện Sáng / Tối**, **Giỏ hàng**, **Chuông Thông báo** và **Avatar Menu** (xem trang cá nhân, đơn hàng, giỏ hàng, đổi giao diện, đăng xuất).
+- **Nguyên tắc Trợ lý AI:** Tư vấn chính xác quy trình của Zola.vn bằng tiếng Việt dễ hiểu, không tự ý thực hiện thay đổi trên tài khoản người dùng.

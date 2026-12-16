@@ -1,18 +1,14 @@
-# Tính Năng Mua Sắm & Đơn Hàng (Shopping)
-
-- Tìm kiếm sản phẩm: Người dùng có thể tìm kiếm sản phẩm theo từ khóa (tên, mô tả), lọc theo danh mục (Category), lọc theo cửa hàng (Shop), lọc theo khoảng giá (minPrice, maxPrice), và sắp xếp theo giá tăng/giảm, tên, hoặc mới nhất. Tối đa 50 kết quả mỗi trang.
-- Tìm kiếm cửa hàng: Người dùng có thể tìm kiếm các cửa hàng đang hoạt động theo tên hoặc mô tả, kèm theo tổng số lượng sản phẩm đang bán của cửa hàng.
-- Giỏ hàng (Cart):
-  - Khách hàng có thể thêm sản phẩm vào giỏ hàng, cập nhật số lượng, xóa từng sản phẩm hoặc dọn sạch giỏ hàng.
-  - Thao tác thêm vào giỏ hàng KHÔNG giữ chỗ hay trừ tồn kho trước.
-  - Khi thêm sản phẩm đã có, hệ thống tự động cộng dồn số lượng nhưng không vượt quá tồn kho hiện có của sản phẩm.
-  - Giỏ hàng gom nhóm các sản phẩm theo từng Shop và tính tổng tiền giỏ hàng.
-- Đặt hàng & Thanh toán (Checkout):
-  - Khi thực hiện thanh toán (Checkout), hệ thống tự động tách giỏ hàng thành các Đơn hàng (Order) riêng biệt cho từng Shop (Multi-shop checkout).
-  - Giá sản phẩm được tính theo giá thực tế có thẩm quyền lưu trong cơ sở dữ liệu (Authoritative DB Price), không phụ thuộc vào giá từ client.
-  - Tồn kho của từng sản phẩm được trừ trực tiếp và nguyên tử khi đặt hàng thành công.
-  - Giỏ hàng được tự động dọn sạch sau khi đơn hàng được tạo.
-- Quy tắc hủy đơn hàng:
-  - Khách hàng chỉ có thể hủy đơn hàng khi đơn còn ở trạng thái Chờ xử lý (Pending).
-  - Khi đơn hàng bị hủy thành công, số lượng tồn kho của các sản phẩm sẽ được tự động hoàn trả lại kho đúng 1 lần.
-  - Đơn hàng đã ở trạng thái Đang giao (Shipping) hoặc Đã giao thành công (Delivered) TUYỆT ĐỐI không thể hủy.
+# Mua Sắm, Voucher & Đặt Hàng (Shopping)
+- **Tìm kiếm & Chi tiết sản phẩm (`/shop`, `/search`, `/products/:id`):**
+  - Hỗ trợ tìm kiếm theo từ khóa, danh mục, cửa hàng. Trang chi tiết sản phẩm chỉ hiển thị đánh giá thật từ người mua (không có đánh giá ảo).
+- **Giỏ hàng & Voucher (`/cart`):**
+  - Giỏ hàng tự động phân nhóm theo từng cửa hàng; mỗi cửa hàng khi thanh toán sẽ tạo thành một đơn hàng riêng và kiểm tra tồn kho nguyên tử.
+  - Người dùng có thể nhập mã hoặc chọn các mã **Voucher** đang hoạt động do **Admin** cấu hình trên hệ thống (giảm theo % có trần tối đa hoặc giảm số tiền cố định, kiểm tra điều kiện đơn tối thiểu và lượt sử dụng).
+- **Thuật toán Phí vận chuyển (Shipping Fee):**
+  - Tính cho từng đơn hàng (từng Shop) dựa trên địa chỉ giao:
+    - **Nội thành** (TP.HCM, Hà Nội, Đà Nẵng): **15.000₫**.
+    - **Ngoại tỉnh / khu vực khác:** **30.000₫**.
+    - **Phụ phí số lượng:** từ sản phẩm thứ 2 trong cùng shop cộng **+3.000₫/sản phẩm** (trần phụ phí tối đa **+20.000₫**).
+- **Theo dõi & Hủy đơn (`/orders`):**
+  - Đơn hàng có 6 bước: `1. Chờ duyệt (Pending)` → `2. Đã nhận (Confirmed)` → `3. Chuẩn bị (Preparing)` → `4. Chờ lấy (WaitingForPickup)` → `5. Đang giao (Shipping)` → `6. Hoàn thành (Delivered)`.
+  - Người mua chỉ có thể **hủy đơn** khi đơn đang ở trạng thái **Pending (Chờ duyệt)**.
