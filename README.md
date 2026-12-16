@@ -100,19 +100,21 @@ Khi khởi động, hệ thống tự động:
 #### Bước 2: Lấy chuỗi kết nối của nhánh đó
 - Mở nhánh vừa tạo -> bấm **Connect** -> copy chuỗi `postgresql://...` -> dán vào `ConnectionStrings.DefaultConnection` trong `src/MySocialApp.Api/appsettings.Development.json`.
 
-#### Bước 3: Code & tạo EF Core Migration (nếu có sửa/thêm bảng hoặc cột)
+#### Bước 3: Code & tạo EF Core Migration (BẮT BUỘC nếu có thêm/sửa bảng hoặc cột)
+> **Lưu ý quan trọng:** Nếu bạn thêm file mới trong `Entities/` (hoặc sửa/thêm cột) mà **chỉ `git push` ngay thì Neon `main` sẽ KHÔNG tự có bảng mới**. Bạn **bắt buộc** phải chạy lệnh `dotnet ef migrations add` ở bước 2 bên dưới trước khi push!
+
 1. Luôn kéo code mới nhất trước khi tạo migration:
    ```bash
    git checkout main
    git pull origin main
    git checkout -b feat/ten-tinh-nang
    ```
-2. Sau khi sửa Entity / DbContext, chạy lệnh tạo Migration chuẩn PostgreSQL:
+2. Thêm/sửa Entity trong `src/MySocialApp.Domain/Entities/`, khai báo `DbSet<...>` trong `MySocialAppDbContext.cs`, sau đó chạy lệnh tạo Migration chuẩn PostgreSQL:
    ```bash
    dotnet ef migrations add <TenMigration> --project src/MySocialApp.Infrastructure --startup-project src/MySocialApp.Api
    ```
    *(Dự án đã có sẵn `PostgresDesignTimeDbContextFactory`, nên lệnh trên **luôn sinh migration chuẩn PostgreSQL** kể cả khi máy không cài SQL Server).*
-3. Chạy `dotnet run --project src/MySocialApp.Api` -> EF Core sẽ **tự động áp dụng migration mới** vào nhánh Neon `dev-...` của bạn để bạn test thoải mái!
+3. Chạy `dotnet run --project src/MySocialApp.Api` -> EF Core sẽ **tự động tạo bảng/cột mới vào nhánh Neon `dev-...`** của bạn để test trước cho chắc chắn.
 
 #### Bước 4: Đưa lên Production (Tự động 100%)
 1. Commit code (bao gồm cả file migration mới trong `src/MySocialApp.Infrastructure/Migrations/`) và push nhánh Git lên GitHub -> tạo **Pull Request** vào `main`.

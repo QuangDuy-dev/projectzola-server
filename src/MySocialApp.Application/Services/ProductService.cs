@@ -273,7 +273,8 @@ public class ProductService : IProductService
         {
             Id = product.Id,
             ShopId = product.ShopId,
-            ShopName = product.Shop.Name,
+            ShopOwnerId = product.Shop?.OwnerId ?? Guid.Empty,
+            ShopName = product.Shop?.Name ?? string.Empty,
             Name = product.Name,
             Description = product.Description,
             Price = product.Price,

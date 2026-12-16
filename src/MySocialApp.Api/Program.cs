@@ -4,6 +4,7 @@ using Microsoft.Extensions.FileProviders;
 using MySocialApp.Api.Extensions;
 using MySocialApp.Api.Hubs;
 using MySocialApp.Api.Middleware;
+using MySocialApp.Application.Interfaces;
 using MySocialApp.Application.Options;
 using MySocialApp.Infrastructure.Data;
 
@@ -28,6 +29,7 @@ builder.Services.AddDatabase(builder.Configuration);
 builder.Services.AddJwtAuthentication(builder.Configuration);
 builder.Services.AddSwaggerDocumentation();
 builder.Services.AddApplicationServices(builder.Configuration);
+builder.Services.AddHostedService<MySocialApp.Api.Services.ChatbotWarmupHostedService>();
 builder.Services.PostConfigure<MediaStorageOptions>(options =>
 {
     options.RootPath = MediaStorageOptions.ResolveRootPath(options.RootPath, builder.Environment.ContentRootPath);
@@ -101,6 +103,8 @@ using (var scope = app.Services.CreateScope())
 
     context.Database.Migrate();
     SeedData.Initialize(context);
+    var mediaStorage = scope.ServiceProvider.GetService<IMediaStorageService>();
+    await SeedData.UpgradeLegacySeedDataAsync(context, mediaStorage);
 }
 
 // Configure pipeline

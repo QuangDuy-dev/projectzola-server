@@ -6,6 +6,7 @@ public class AdminCreateUserRequest
 {
     [Required]
     [StringLength(50, MinimumLength = 3)]
+    [RegularExpression(@"^[a-zA-Z0-9._-]{3,50}$", ErrorMessage = "Tên đăng nhập chỉ được chứa chữ cái không dấu, chữ số, dấu chấm (.), gạch dưới (_) hoặc gạch ngang (-), không có khoảng trắng.")]
     public string Username { get; set; } = string.Empty;
 
     [Required]

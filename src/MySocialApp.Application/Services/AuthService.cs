@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -33,6 +34,9 @@ public class AuthService : IAuthService
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request, string? deviceInfo = null, string? ipAddress = null)
     {
         var username = request.Username.Trim();
+        if (!Regex.IsMatch(username, @"^[a-zA-Z0-9._-]{3,50}$"))
+            throw new InvalidOperationException("Tên đăng nhập chỉ được chứa chữ cái không dấu, chữ số, dấu chấm (.), gạch dưới (_) hoặc gạch ngang (-), không có khoảng trắng.");
+
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
         if (await _context.Users.AnyAsync(u => u.Username == username))

@@ -28,6 +28,7 @@
     <None Update="Chatbot\Knowledge\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <EmbeddedResource Include="Data\SeedAssets\*.png" />
   </ItemGroup>
 
   <Target Name="SixLabors_ValidateLicense" BeforeTargets="CoreCompile" />

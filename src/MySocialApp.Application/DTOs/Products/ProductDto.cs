@@ -4,6 +4,7 @@ public class ProductDto
 {
     public Guid Id { get; set; }
     public Guid ShopId { get; set; }
+    public Guid ShopOwnerId { get; set; }
     public string ShopName { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
