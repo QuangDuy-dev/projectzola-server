@@ -38,13 +38,14 @@ public class OrderService : IOrderService
 
         foreach (var group in groupedByShop)
         {
+            var totalQty = group.Sum(ci => ci.Quantity);
             var order = new Order
             {
                 BuyerId = buyerId,
                 ShopId = group.Key,
                 ShippingAddress = request.ShippingAddress,
                 Status = OrderStatus.Pending,
-                ShippingFee = 0
+                ShippingFee = CalculateShippingFee(request.ShippingAddress, totalQty)
             };
 
             foreach (var cartItem in group)
@@ -123,6 +124,24 @@ public class OrderService : IOrderService
         }
 
         return orderDtos;
+    }
+
+    public static decimal CalculateShippingFee(string? shippingAddress, int totalItemCount)
+    {
+        var addr = (shippingAddress ?? string.Empty).Trim().ToLowerInvariant();
+        var isInnerCity =
+            addr.Contains("hồ chí minh") ||
+            addr.Contains("ho chi minh") ||
+            addr.Contains("tp.hcm") ||
+            addr.Contains("tphcm") ||
+            addr.Contains("hà nội") ||
+            addr.Contains("ha noi") ||
+            addr.Contains("đà nẵng") ||
+            addr.Contains("da nang");
+
+        var baseFee = isInnerCity ? 15_000m : 30_000m;
+        var surcharge = Math.Min(20_000m, Math.Max(0, totalItemCount - 1) * 3_000m);
+        return baseFee + surcharge;
     }
 
     public async Task<PagedResult<OrderDto>> GetBuyerOrdersAsync(Guid buyerId, PaginationParams pagination, string? status = null)

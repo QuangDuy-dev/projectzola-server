@@ -34,7 +34,7 @@ public class OrderServiceTests
         Assert.Single(orders);
         var order = orders.First();
         Assert.Equal("Pending", order.Status);
-        Assert.Equal(100.0m, order.TotalPrice);
+        Assert.Equal(100.0m + order.ShippingFee, order.TotalPrice);
         Assert.Single(order.Items);
         Assert.Equal("Keyboard", order.Items[0].ProductNameSnapshot);
 
@@ -85,7 +85,7 @@ public class OrderServiceTests
         var orderA = orders.FirstOrDefault(o => o.ShopId == shopA.Id);
         Assert.NotNull(orderA);
         Assert.Equal(2, orderA.Items.Count);
-        Assert.Equal(80.0m, orderA.TotalPrice); // 2*10 + 3*20 = 80
+        Assert.Equal(80.0m + orderA.ShippingFee, orderA.TotalPrice); // 2*10 + 3*20 = 80 + shippingFee
         var itemA1 = orderA.Items.First(i => i.ProductId == productA1.Id);
         Assert.Equal("Product A1", itemA1.ProductNameSnapshot);
         Assert.Equal(10.0m, itemA1.UnitPrice);
@@ -99,7 +99,7 @@ public class OrderServiceTests
         var orderB = orders.FirstOrDefault(o => o.ShopId == shopB.Id);
         Assert.NotNull(orderB);
         Assert.Single(orderB.Items);
-        Assert.Equal(120.0m, orderB.TotalPrice); // 4*30 = 120
+        Assert.Equal(120.0m + orderB.ShippingFee, orderB.TotalPrice); // 4*30 = 120 + shippingFee
         var itemB1 = orderB.Items.First(i => i.ProductId == productB1.Id);
         Assert.Equal("Product B1", itemB1.ProductNameSnapshot);
         Assert.Equal(30.0m, itemB1.UnitPrice);
@@ -362,5 +362,14 @@ public class OrderServiceTests
 
         var order = Assert.Single(created);
         Assert.Equal(order.Items.Sum(i => i.Subtotal) + order.ShippingFee, order.TotalPrice);
+    }
+
+    [Fact]
+    public void CalculateShippingFee_InnerCityAndProvincial_WithQuantitySurcharge()
+    {
+        Assert.Equal(15_000m, OrderService.CalculateShippingFee("Số 123 Nguyễn Huệ, TP.HCM", 1));
+        Assert.Equal(21_000m, OrderService.CalculateShippingFee("Quận 1, Hồ Chí Minh", 3));
+        Assert.Equal(30_000m, OrderService.CalculateShippingFee("10 Lê Lợi, Cần Thơ", 1));
+        Assert.Equal(50_000m, OrderService.CalculateShippingFee("Biên Hòa, Đồng Nai", 20));
     }
 }
