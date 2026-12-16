@@ -74,7 +74,7 @@ public class OrderService : IOrderService
                 cartItem.Product.Stock -= cartItem.Quantity;
             }
 
-            order.TotalPrice = order.Items.Sum(i => i.Subtotal);
+            order.TotalPrice = order.Items.Sum(i => i.Subtotal) + order.ShippingFee;
             orders.Add(order);
         }
 

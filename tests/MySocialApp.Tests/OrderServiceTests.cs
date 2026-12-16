@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MySocialApp.Application.DTOs.Orders;
 using MySocialApp.Application.Services;
 using MySocialApp.Domain.Entities;
@@ -286,5 +287,80 @@ public class OrderServiceTests
             orderService.CreateAsync(buyer.Id, new CreateOrderRequest { ShippingAddress = "Addr" }));
 
         Assert.Contains("Insufficient stock", ex.Message);
+    }
+
+    [Fact]
+    public async Task Buyer_CannotCancelOrderInShippingStatus()
+    {
+        using var context = TestDbContextFactory.Create(nameof(Buyer_CannotCancelOrderInShippingStatus));
+
+        var buyer = new User { Id = Guid.NewGuid(), Username = "buyer_ship", Email = "bs@b.com", DisplayName = "Buyer" };
+        var order = new Order
+        {
+            Id = Guid.NewGuid(),
+            BuyerId = buyer.Id,
+            ShopId = Guid.NewGuid(),
+            Status = OrderStatus.Shipping,
+            ShippingAddress = "Addr"
+        };
+
+        context.Users.Add(buyer);
+        context.Orders.Add(order);
+        await context.SaveChangesAsync();
+
+        var orderService = new OrderService(context);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => orderService.CancelAsync(order.Id, buyer.Id));
+    }
+
+    [Fact]
+    public async Task CreateOrder_MultiShopCart_OneItemInsufficientStock_PersistsNoOrders()
+    {
+        using var context = TestDbContextFactory.Create(nameof(CreateOrder_MultiShopCart_OneItemInsufficientStock_PersistsNoOrders));
+
+        var buyer = new User { Id = Guid.NewGuid(), Username = "buyer_multi", Email = "bm@b.com", DisplayName = "Buyer" };
+        var shop1 = new Shop { Id = Guid.NewGuid(), OwnerId = buyer.Id, Name = "Shop 1" };
+        var shop2 = new Shop { Id = Guid.NewGuid(), OwnerId = buyer.Id, Name = "Shop 2" };
+        var product1 = new Product { Id = Guid.NewGuid(), ShopId = shop1.Id, Name = "Item 1", Price = 100m, Stock = 10, IsActive = true };
+        var product2 = new Product { Id = Guid.NewGuid(), ShopId = shop2.Id, Name = "Item 2", Price = 50m, Stock = 1, IsActive = true };
+        var cart = new Cart { Id = Guid.NewGuid(), UserId = buyer.Id };
+        cart.Items.Add(new CartItem { Id = Guid.NewGuid(), CartId = cart.Id, ProductId = product1.Id, Quantity = 2 });
+        cart.Items.Add(new CartItem { Id = Guid.NewGuid(), CartId = cart.Id, ProductId = product2.Id, Quantity = 5 });
+
+        context.Users.Add(buyer);
+        context.Shops.AddRange(shop1, shop2);
+        context.Products.AddRange(product1, product2);
+        context.Carts.Add(cart);
+        await context.SaveChangesAsync();
+
+        var orderService = new OrderService(context);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            orderService.CreateAsync(buyer.Id, new CreateOrderRequest { ShippingAddress = "Addr" }));
+
+        Assert.Empty(context.Orders);
+        Assert.Equal(10, context.Products.AsNoTracking().Single(p => p.Id == product1.Id).Stock);
+    }
+
+    [Fact]
+    public async Task CreateOrder_TotalPriceIncludesShippingFee()
+    {
+        using var context = TestDbContextFactory.Create(nameof(CreateOrder_TotalPriceIncludesShippingFee));
+
+        var buyer = new User { Id = Guid.NewGuid(), Username = "buyer_total", Email = "bt@b.com", DisplayName = "Buyer" };
+        var shop = new Shop { Id = Guid.NewGuid(), OwnerId = buyer.Id, Name = "Shop Total" };
+        var product = new Product { Id = Guid.NewGuid(), ShopId = shop.Id, Name = "Item Total", Price = 120m, Stock = 10, IsActive = true };
+        var cart = new Cart { Id = Guid.NewGuid(), UserId = buyer.Id };
+        cart.Items.Add(new CartItem { Id = Guid.NewGuid(), CartId = cart.Id, ProductId = product.Id, Quantity = 2 });
+
+        context.Users.Add(buyer);
+        context.Shops.Add(shop);
+        context.Products.Add(product);
+        context.Carts.Add(cart);
+        await context.SaveChangesAsync();
+
+        var orderService = new OrderService(context);
+        var created = await orderService.CreateAsync(buyer.Id, new CreateOrderRequest { ShippingAddress = "Addr" });
+
+        var order = Assert.Single(created);
+        Assert.Equal(order.Items.Sum(i => i.Subtotal) + order.ShippingFee, order.TotalPrice);
     }
 }

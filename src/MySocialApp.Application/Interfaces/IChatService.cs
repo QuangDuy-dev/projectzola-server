@@ -15,4 +15,6 @@ public interface IChatService
     Task<IReadOnlyList<Guid>> GetUserConversationIdsAsync(Guid userId);
     Task<bool> CanMessageUserAsync(Guid senderId, Guid recipientId);
     Task<bool> IsMemberAsync(Guid conversationId, Guid userId);
+    Task<IReadOnlyList<Guid>> GetConversationMemberIdsAsync(Guid conversationId, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> GetConversationAdminIdsAsync(Guid conversationId, CancellationToken ct = default);
 }

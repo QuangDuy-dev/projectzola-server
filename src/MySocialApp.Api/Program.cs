@@ -22,6 +22,14 @@ if (!string.IsNullOrWhiteSpace(cloudPort))
 // Enable running as a Windows Service
 builder.Host.UseWindowsService();
 
+const string PlaceholderJwtKey = "MySocialAppDevPlaceholderKeyAtLeast32CharactersLong!";
+var jwtKey = builder.Configuration["Jwt:Key"];
+if (builder.Environment.IsProduction() &&
+    (string.IsNullOrWhiteSpace(jwtKey) || jwtKey == PlaceholderJwtKey))
+{
+    throw new InvalidOperationException("Production Jwt:Key must be configured and must not use the development placeholder.");
+}
+
 // Add services
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -40,6 +48,11 @@ var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get
     .Where(o => !string.IsNullOrWhiteSpace(o))
     .Select(o => o.Trim().TrimEnd('/'))
     .ToArray();
+
+if ((allowedOrigins is null || allowedOrigins.Length == 0) && !builder.Environment.IsDevelopment())
+{
+    allowedOrigins = ["https://projectzola-frontend.qduy173.workers.dev"];
+}
 
 builder.Services.AddCors(options =>
 {
@@ -99,9 +112,13 @@ using (var scope = app.Services.CreateScope())
                 END IF;
             END $$;
             """);
-    }
 
-    context.Database.Migrate();
+        context.Database.Migrate();
+    }
+    else
+    {
+        context.Database.EnsureCreated();
+    }
     SeedData.Initialize(context);
     var mediaStorage = scope.ServiceProvider.GetService<IMediaStorageService>();
     await SeedData.UpgradeLegacySeedDataAsync(context, mediaStorage);
@@ -111,13 +128,16 @@ using (var scope = app.Services.CreateScope())
 app.UseForwardedHeaders();
 app.UseMiddleware<ExceptionHandlingMiddleware>();
 
-// Enable Swagger UI for development and local testing
-app.UseSwagger();
-app.UseSwaggerUI(c =>
+// Enable Swagger UI for development and local testing (or when explicitly enabled)
+if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "MySocialApp API V1");
-    c.RoutePrefix = string.Empty; // Swagger at root
-});
+    app.UseSwagger();
+    app.UseSwaggerUI(c =>
+    {
+        c.SwaggerEndpoint("/swagger/v1/swagger.json", "MySocialApp API V1");
+        c.RoutePrefix = string.Empty; // Swagger at root
+    });
+}
 
 app.UseCors("AllowAll");
 

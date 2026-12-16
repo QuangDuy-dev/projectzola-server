@@ -24,7 +24,6 @@ public class ConversationsController : ControllerBase
     private readonly IChatInteractionService _chatInteractionService;
     private readonly IUserService _userService;
     private readonly IAutoReplyService _autoReplyService;
-    private readonly IApplicationDbContext _context;
     private readonly IHubContext<ChatHub, IChatClient> _hubContext;
     private readonly ILogger<ConversationsController> _logger;
 
@@ -35,7 +34,6 @@ public class ConversationsController : ControllerBase
         IChatInteractionService chatInteractionService,
         IUserService userService,
         IAutoReplyService autoReplyService,
-        IApplicationDbContext context,
         IHubContext<ChatHub, IChatClient> hubContext,
         ILogger<ConversationsController> logger)
     {
@@ -45,7 +43,6 @@ public class ConversationsController : ControllerBase
         _chatInteractionService = chatInteractionService;
         _userService = userService;
         _autoReplyService = autoReplyService;
-        _context = context;
         _hubContext = hubContext;
         _logger = logger;
     }
@@ -60,11 +57,7 @@ public class ConversationsController : ControllerBase
         IEnumerable<Guid>? extraUserIds = null,
         CancellationToken ct = default)
     {
-        var memberIds = await _context.ConversationMembers
-            .AsNoTracking()
-            .Where(cm => cm.ConversationId == conversationId)
-            .Select(cm => cm.UserId)
-            .ToListAsync(ct);
+        var memberIds = await _chatService.GetConversationMemberIdsAsync(conversationId, ct);
 
         var targetGroups = new HashSet<string> { $"conversation:{conversationId}" };
         foreach (var mId in memberIds)
@@ -91,12 +84,7 @@ public class ConversationsController : ControllerBase
         IEnumerable<Guid>? extraUserIds = null,
         CancellationToken ct = default)
     {
-        var adminIds = await _context.ConversationMembers
-            .AsNoTracking()
-            .Where(cm => cm.ConversationId == conversationId
-                         && (cm.Role == ConversationMemberRole.Owner || cm.Role == ConversationMemberRole.Admin))
-            .Select(cm => cm.UserId)
-            .ToListAsync(ct);
+        var adminIds = await _chatService.GetConversationAdminIdsAsync(conversationId, ct);
 
         var targetGroups = new HashSet<string>();
         foreach (var adminId in adminIds)

@@ -428,6 +428,25 @@ public class ChatService : IChatService
             .AnyAsync(cm => cm.ConversationId == conversationId && cm.UserId == userId);
     }
 
+    public async Task<IReadOnlyList<Guid>> GetConversationMemberIdsAsync(Guid conversationId, CancellationToken ct = default)
+    {
+        return await _context.ConversationMembers
+            .AsNoTracking()
+            .Where(cm => cm.ConversationId == conversationId)
+            .Select(cm => cm.UserId)
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetConversationAdminIdsAsync(Guid conversationId, CancellationToken ct = default)
+    {
+        return await _context.ConversationMembers
+            .AsNoTracking()
+            .Where(cm => cm.ConversationId == conversationId
+                         && (cm.Role == ConversationMemberRole.Owner || cm.Role == ConversationMemberRole.Admin))
+            .Select(cm => cm.UserId)
+            .ToListAsync(ct);
+    }
+
     private async Task<HashSet<Guid>> GetOnlineUserSetAsync(IEnumerable<Guid> userIds)
     {
         if (_presenceService == null)
