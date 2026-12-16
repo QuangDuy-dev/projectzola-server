@@ -211,6 +211,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IProductService, ProductService>();
         services.AddScoped<ICartService, CartService>();
         services.AddScoped<IOrderService, OrderService>();
+        services.AddScoped<IVoucherService, VoucherService>();
         services.AddScoped<IChatService, ChatService>();
         services.AddScoped<IGroupChatService, GroupChatService>();
         services.AddScoped<IChatMediaService, ChatMediaService>();

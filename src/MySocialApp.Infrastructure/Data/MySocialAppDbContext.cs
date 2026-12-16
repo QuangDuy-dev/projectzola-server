@@ -25,6 +25,7 @@ public class MySocialAppDbContext : DbContext, IApplicationDbContext
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<Voucher> Vouchers => Set<Voucher>();
     public DbSet<ShipperProfile> ShipperProfiles => Set<ShipperProfile>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();

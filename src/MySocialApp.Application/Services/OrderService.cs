@@ -78,6 +78,31 @@ public class OrderService : IOrderService
             orders.Add(order);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.VoucherCode))
+        {
+            var normalizedCode = request.VoucherCode.Trim().ToUpperInvariant();
+            var voucher = await _context.Vouchers
+                .FirstOrDefaultAsync(v => v.Code == normalizedCode)
+                ?? throw new InvalidOperationException($"Mã voucher \"{normalizedCode}\" không tồn tại.");
+
+            var totalBeforeDiscount = orders.Sum(o => o.TotalPrice);
+            var remainingDiscount = VoucherService.ValidateAndComputeDiscount(voucher, totalBeforeDiscount);
+
+            for (var idx = 0; idx < orders.Count && remainingDiscount > 0; idx++)
+            {
+                var ord = orders[idx];
+                var deduction = idx == orders.Count - 1
+                    ? Math.Min(ord.TotalPrice, remainingDiscount)
+                    : Math.Min(ord.TotalPrice, Math.Round(remainingDiscount * (ord.TotalPrice / totalBeforeDiscount), 0, MidpointRounding.AwayFromZero));
+
+                ord.TotalPrice = Math.Max(0m, ord.TotalPrice - deduction);
+                remainingDiscount -= deduction;
+            }
+
+            voucher.UsedCount += 1;
+            voucher.UpdatedAt = DateTime.UtcNow;
+        }
+
         _context.Orders.AddRange(orders);
         _context.CartItems.RemoveRange(cart.Items);
 
